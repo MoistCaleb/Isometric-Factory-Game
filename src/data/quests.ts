@@ -11,7 +11,7 @@ import type { TierId } from './tiers';
 export const UI_FLAGS = ['pan', 'zoom', 'rotate', 'level_down', 'level_up', 'map', 'globe', 'pause', 'bag', 'search', 'uses',
   'bookmark', 'journal', 'overlay', 'machine', 'pipe_overlay', 'poll_overlay', 'alerts', 'power_overlay', 'planner', 'stats'] as const;
 
-export const SIM_FLAGS = ['mine', 'chop', 'sample', 'craft', 'move', 'place', 'stack', 'upper', 'base', 'demolish', 'prospect', 'mload',
+export const SIM_FLAGS = ['mine', 'chop', 'sample', 'craft', 'chain', 'move', 'place', 'stack', 'upper', 'base', 'demolish', 'prospect', 'mload',
   'mfuel', 'mtake', 'crank', 'mfill', 'mdump', 'open', 'qclaim', 'mface', 'cput', 'tap', 'thump', 'lboiler', 'powered',
   'cell', 'corrode', 'brine', 'chlorine', 'hydrochloric_acid', 'sulfur_dioxide', 'sulfuric_acid',
   'discharge', 'xfmr', 'xfmr_up', 'overvolt', 'trip', 'breaker', 'battery',
@@ -108,8 +108,9 @@ export const QUESTS: QuestDef[] = [
       'Open it with 📖 or **C**. Search by name, or filter: **#form** (#plate), **$material** ($copper), **@machine** (@pit_kiln), **t:tier**, **-word** to exclude.',
       'Tap an item to see how it is **made**; double-tap for what it is **used in**. Anywhere in the game: **long-press** an item for recipes, **double-tap** for uses — or hover it and press **R / U** on desktop.',
       '★ bookmarks an item; recent lookups are kept as history. Hand recipes have **Craft** buttons — tools listed on a recipe are worn, not used up.',
+      'Crafts go into the **queue** above the hotbar and take a moment each; tap a queued craft to cancel it. Missing ingredients you can make by hand are queued first (**chain**).',
     ],
-    tasks: [flag('search', 'Search for something'), flag('uses', 'Look up what an item is used in'), flag('craft', 'Craft anything by hand')] },
+    tasks: [flag('search', 'Search for something'), flag('uses', 'Look up what an item is used in'), flag('craft', 'Craft anything by hand'), flag('chain', 'Chain-craft: queue something whose ingredients get crafted first')] },
   { id: 'flint_tools', chapter: 'P', title: 'Knapping', req: ['recipes', 'inventory'], reward: P2,
     text: [
       'Knap 3 flint shards into a pickaxe or axe head (1 for a knife), then bind it to a stick with fiber.',

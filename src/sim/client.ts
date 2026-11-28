@@ -6,8 +6,9 @@ import type { Mach } from './machines';
 import type { GameState, Slot } from './state';
 import type { Blueprint } from './blueprints';
 import type { Hist } from './stats';
+import type { CraftJob } from './craft';
 
-export interface SimStats { tick: number; tps: number; paused: boolean; mspt: number; wind: number; rain: number; ms?: Record<string, number>; pl?: Record<string, number>; q?: Record<string, number>; fl?: Record<string, number>; pn?: Record<string, number>; hz?: Record<string, number> }
+export interface SimStats { tick: number; tps: number; paused: boolean; mspt: number; wind: number; rain: number; ms?: Record<string, number>; pl?: Record<string, number>; q?: Record<string, number>; fl?: Record<string, number>; pn?: Record<string, number>; hz?: Record<string, number>; cq?: CraftJob[] }
 export interface MachView { key: string; m: Mach | null; miss: [string, string][]; blocked: string[]; need: string[]; heat?: number; pw?: PowerInfo }
 
 export class SimClient {

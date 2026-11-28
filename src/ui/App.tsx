@@ -416,12 +416,13 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       <Inventory inv={inv.inv} tools={inv.tools} open={bag} sel={sel} onSel={setSel}
         onMove={(a, b) => game.sim.cmd({ k: 'move', a, b })} onTrash={(a) => game.sim.cmd({ k: 'trash', a })} onOpen={(id) => game.sim.cmd({ k: 'open', id })}
         onToggle={() => { setBag(!bag); setBook(false); setSel(null); }} onLook={openLook}
-        recipesOpen={book} onRecipes={() => { setBook(!book); setBag(false); setMenu(false); }} />
+        recipesOpen={book} onRecipes={() => { setBook(!book); setBag(false); setMenu(false); }}
+        cq={stats.cq ?? []} onCancel={(i) => game.sim.cmd({ k: 'cqcancel', i })} />
       {qbook && !menu && (
         <Quests quests={stats.q ?? {}} flags={stats.fl ?? {}} inv={inv} ents={renderer.entities} onClaim={(id) => game.sim.cmd({ k: 'qclaim', id })}
           onLook={(l) => { setQbook(false); openLook(l); }} onClose={() => setQbook(false)} />
       )}
-      {book && <Recipes inv={inv} look={look} onLook={setLook} onPlan={(id) => openPanel('planner', true, id)} onCraft={(recipe, n) => game.sim.cmd({ k: 'craft', recipe, n })} onClose={() => setBook(false)} onFlag={flag} />}
+      {book && <Recipes inv={inv} look={look} onLook={setLook} onPlan={(id) => openPanel('planner', true, id)} onCraft={(recipe, n) => game.sim.cmd({ k: 'cqueue', recipe, n })} onClose={() => setBook(false)} onFlag={flag} />}
       <div class="feed">
         {dig && <div class="dig">⛏ {dig}</div>}
         {feed.map((f) => <div key={f.id} class={f.err ? 'err' : ''}>{f.text}</div>)}

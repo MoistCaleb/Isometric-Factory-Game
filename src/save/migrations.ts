@@ -43,6 +43,8 @@ export const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   12: (s) => ({ ...s, version: 13, haz: {} }),
   // P5f: blueprints.
   13: (s) => ({ ...s, version: 14, bps: [] }),
+  // Hand-craft queue.
+  14: (s) => ({ ...s, version: 15, cq: [] }),
 };
 
 export function migrate(raw: Raw): GameState {

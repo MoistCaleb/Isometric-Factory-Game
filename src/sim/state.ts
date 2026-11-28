@@ -3,8 +3,9 @@ import { planet } from '../data/planets';
 import { worldGen } from '../world/gen';
 import type { Blueprint } from './blueprints';
 import type { Mach } from './machines';
+import type { CraftJob } from './craft';
 
-export const STATE_VERSION = 14;
+export const STATE_VERSION = 15;
 export const INV_SIZE = 27;
 export const TOOL_SLOTS = 9;
 export const TPS = 20;
@@ -75,6 +76,8 @@ export interface GameState {
   haz: Record<string, number>;
   /** Saved blueprints (P5f). */
   bps: Blueprint[];
+  /** Hand-craft queue (sim/craft). */
+  cq: CraftJob[];
 }
 
 export const emptyInv = () => ({ inv: Array<Slot | null>(INV_SIZE).fill(null), tools: Array<Slot | null>(TOOL_SLOTS).fill(null) });
@@ -84,6 +87,6 @@ export const newWeather = (): Weather => ({ wind: 0.3, rain: 0, tWind: 0.3, tRai
 export function newGame(seed: number = (Math.random() * 2 ** 32) >>> 0): GameState {
   return {
     version: STATE_VERSION, seed, planet: 'earth', tick: 0, rng: seed, playSeconds: 0,
-    spawn: worldGen(seed, planet('earth')).findSpawn(), weather: newWeather(), diffs: {}, ...emptyInv(), ents: {}, base: {}, veins: {}, mach: {}, quests: {}, flags: {}, pipes: {}, poll: {}, haz: {}, bps: [],
+    spawn: worldGen(seed, planet('earth')).findSpawn(), weather: newWeather(), diffs: {}, ...emptyInv(), ents: {}, base: {}, veins: {}, mach: {}, quests: {}, flags: {}, pipes: {}, poll: {}, haz: {}, bps: [], cq: [],
   };
 }

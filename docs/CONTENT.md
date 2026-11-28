@@ -226,8 +226,8 @@ Distance: rare veins are weighted away from spawn.
 
 **Hand-pick reach rule:** a pick made of a tier-T material mines hardness ≤ T+1. Bronze (P) → H1 · Steel (S) → H2 · Vanadium Steel (LV) → H3 · Cr-V Steel (MV) → H4 · WC (HV) → H5.
 
-### Crafting Station (P, placeable)
-- Crafting panel (recipe browser): pick a hand recipe and craft ×1/×4/×16 from the global inventory (no grid; the player picks the recipe, so hand recipes never conflict). Recipes use tools from **your 9 tool slots**, and those tools wear down. Missing inputs/tools are highlighted in the recipe.
+### Hand crafting (no bench)
+- Crafting panel (recipe browser): pick a hand recipe and queue ×1/×4/×16 from the global inventory (DESIGN §8 craft queue; ⛓ = ingredients get chain-crafted first) (no grid; the player picks the recipe, so hand recipes never conflict). Recipes use tools from **your 9 tool slots**, and those tools wear down. Missing inputs/tools are highlighted in the recipe.
 - Hand recipes:
   - log → 2 planks (4 with saw)
   - plank → 2 sticks (4 with saw)
@@ -469,7 +469,7 @@ Harvest: 1 produce (2 for wild crops), 25 % a seed. Produce → dust in the mace
 
 - Each tier's circuit is built from the previous tier's components plus the new tech.
 - Once a tier's tech is unlocked, it brings **cheaper recipes for older circuits**. For example, an IC-based recipe for the Basic Circuit.
-- The first Basic Circuits are **hand-crafted** at the crafting station (soldering iron tool). The Assembler makes them cheaper.
+- The first Basic Circuits are **hand-crafted** (soldering iron tool). The Assembler makes them cheaper.
 
 ---
 
@@ -550,7 +550,7 @@ Tier chapters below are the main path. Topic chapters (DESIGN §8): **⚡ Power*
 1. **Primitive** (implemented, `src/data/quests.ts`, 34 quests). Tutorial branch first: overseer (pan/zoom) → loot crates, camera (rotate, levels), maps, time/pause/saves; then hands (gather, pockets, recipe book), then:
    - gather flint/sticks/fiber
    - flint tools
-   - crafting station
+   - craft queue + chain crafting (recipe book quest)
    - clay & pit kiln
    - charcoal pile
    - clay furnace

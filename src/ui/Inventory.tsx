@@ -11,6 +11,7 @@ let pressT = 0, longFired = false, lastTap = { id: '', t: 0 };
 
 import { BATT_J } from '../data/machines';
 import { fmtJ } from './format';
+import { handRecipe, type CraftJob } from '../sim/craft';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -69,9 +70,11 @@ interface Props {
   onLook: (l: Look) => void;
   recipesOpen: boolean;
   onRecipes: () => void;
+  cq: CraftJob[];
+  onCancel: (i: number) => void;
 }
 
-export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpen, onToggle, onLook, recipesOpen, onRecipes }: Props) {
+export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpen, onToggle, onLook, recipesOpen, onRecipes, cq, onCancel }: Props) {
   const tap = (r: SlotRef, sl: Slot | null) => {
     if (!sel) { if (sl) onSel(r); return; }
     if (sel.box === r.box && sel.i === r.i) return onSel(null);
@@ -92,6 +95,19 @@ export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpe
             {sel && (sel.box === 'inv' ? inv : tools)[sel.i]?.id.startsWith('crate:') && <button class="primary" onClick={() => { onOpen((sel.box === "inv" ? inv : tools)[sel.i]!.id); onSel(null); }}>🎁 Open</button>}
             {sel && <button onClick={() => { onTrash(sel); onSel(null); }} title="Destroy stack">🗑</button>}
           </div>
+        </div>
+      )}
+      {cq.length > 0 && (
+        <div class="cqbar">
+          {cq.map((j, i) => {
+            const o = handRecipe(j.r)?.outputs[0];
+            return (
+              <div key={i} class={`cq ${j.w ? 'wait' : ''}`} title={`${j.w ? `Waiting for: ${j.w} · ` : ''}Tap to cancel`}>
+                <SlotView sl={o ? { id: o.id, n: o.n * j.n } : null} onClick={() => onCancel(i)} />
+                {i === 0 && <span class="cqp" style={{ width: `${(100 * j.p) / j.d}%` }} />}
+              </div>
+            );
+          })}
         </div>
       )}
       <div class="hotbar">

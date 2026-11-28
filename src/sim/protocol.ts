@@ -3,6 +3,7 @@ import type { PowerInfo } from './power';
 import type { ActResult, Cmd } from './player';
 import type { GameState, Slot } from './state';
 import type { Hist } from './stats';
+import type { CraftJob } from './craft';
 
 export type ToSim =
   | { t: 'load'; state: GameState }
@@ -15,7 +16,7 @@ export type ToSim =
 
 export type FromSim =
   | { t: 'ready' }
-  | { t: 'stats'; tick: number; tps: number; paused: boolean; mspt: number; wind: number; rain: number; ms: Record<string, number>; pl: Record<string, number>; q: Record<string, number>; fl: Record<string, number>; pn: Record<string, number>; hz: Record<string, number> }
+  | { t: 'stats'; tick: number; tps: number; paused: boolean; mspt: number; wind: number; rain: number; ms: Record<string, number>; pl: Record<string, number>; q: Record<string, number>; fl: Record<string, number>; pn: Record<string, number>; hz: Record<string, number>; cq: CraftJob[] }
   /** Watched machine (null = gone) + multiblock check (missing casings [key, id], blocked chamber, missing hatches). */
   | { t: 'mach'; key: string; m: Mach | null; miss: [string, string][]; blocked: string[]; need: string[]; heat?: number; pw?: PowerInfo }
   | { t: 'snapshot'; id: number; state: GameState }

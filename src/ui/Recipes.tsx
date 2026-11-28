@@ -8,7 +8,8 @@ import { MATERIALS } from '../data/materials';
 import { MINERALS } from '../data/minerals';
 import { WORLD_ITEMS } from '../data/misc';
 import { TIERS } from '../data/tiers';
-import { bestTool, count, missing, type Inv } from '../sim/player';
+import { bestTool, count, type Inv } from '../sim/player';
+import { handTicks, plan } from '../sim/craft';
 
 export type Look = { id: string; tab: 'recipes' | 'uses' };
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -60,8 +61,10 @@ export function Chip({ st, fluid, bad, onLook }: { st: Stack; fluid?: boolean; b
 
 function Card({ r, inv, onLook, onCraft }: { r: Recipe; inv: Inv; onLook: (l: Look) => void; onCraft: (id: string, n: number) => void }) {
   const hand = r.machine === 'hand';
-  const miss = hand ? missing(inv, r) : null;
-  const extra = [r.circuit && `circuit ${r.circuit}`, r.minHeatK && `${r.minHeatK} K`, r.ticks && `${r.ticks / 20} s`, r.power && `${r.power} W`].filter(Boolean).join(' · ');
+  const plans = hand ? [1, 4, 16].map((n) => plan(inv, r.id, n)) : [];
+  const miss = plans[0]?.miss;
+  const secs = hand ? handTicks(r) / 20 : r.ticks / 20;
+  const extra = [r.circuit && `circuit ${r.circuit}`, r.minHeatK && `${r.minHeatK} K`, secs && `${secs} s`, r.power && `${r.power} W`].filter(Boolean).join(' · ');
   return (
     <div class="card">
       <div class="dim cardhead">{MACH.get(r.machine)?.name ?? r.machine} <span class="tier">{r.tier}</span>{extra && ` · ${extra}`}</div>
@@ -76,7 +79,8 @@ function Card({ r, inv, onLook, onCraft }: { r: Recipe; inv: Inv; onLook: (l: Lo
       </div>
       {hand && (
         <div class="row craftrow">
-          {[1, 4, 16].map((n) => <button key={n} disabled={!!miss} onClick={() => onCraft(r.id, n)}>Craft ×{n}</button>)}
+          {[1, 4, 16].map((n, i) => { const p = plans[i]; const chain = (p.jobs?.length ?? 0) > 1;
+            return <button key={n} disabled={!p.jobs} title={chain ? `Also crafts ${p.jobs!.length - 1} ingredient step${p.jobs!.length > 2 ? 's' : ''} first` : undefined} onClick={() => onCraft(r.id, n)}>Craft ×{n}{chain ? ' ⛓' : ''}</button>; })}
           {miss && <span class="dim">missing: {miss.join(', ')}</span>}
         </div>
       )}
@@ -106,7 +110,7 @@ export function Recipes({ inv, look, onLook, onCraft, onClose, onFlag, onPlan }:
     const f = matcher(q);
     let items = reg.items.filter(f);
     if (craftable) {
-      const ok = new Set(reg.recipes.filter((r) => r.machine === 'hand' && !missing(inv, r)).flatMap((r) => r.outputs.map((o) => o.id)));
+      const ok = new Set(reg.recipes.filter((r) => r.machine === 'hand' && !!plan(inv, r.id, 1).jobs).flatMap((r) => r.outputs.map((o) => o.id)));
       items = items.filter((i) => ok.has(i.id));
     }
     return items.slice(0, 200);

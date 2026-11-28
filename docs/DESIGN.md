@@ -135,7 +135,7 @@ Content details live in [CONTENT.md](CONTENT.md).
   - v1 (P5f): **📋 Blueprint mode** (Y). **Copy**: tap two corners (≤ 32×32) at the viewed storey → every structure from that storey up plus base parts, with config (rotation, channel, cut sides, recipe, face modes, transformer step-up), named and kept in the save (≤ 20). **Paste**: pick one, rotate (F), ghost follows the pointer, tap = anchor (the copy's first corner). Floors first, then blocks bottom-up (several passes so bridges find support), then other base parts. Each block takes its item from the inventory; occupied/unsupported cells and missing items are skipped and reported. Multiblocks rotate as a whole.
 
 ## 8. UI & player systems
-- **Overseer** (no avatar, no enemies). Global inventory **27 slots + 9 tool slots**. Inventory is global across planets.
+- **Overseer** (no avatar, no enemies). Global inventory **27 slots + 9 tool slots**. Inventory is global across planets. **Hand crafting from the inventory** (no bench): crafts go into a queue (≤ 12 jobs, 0.5 s + 0.2 s per input item, ≤ 5 s per batch) shown bottom-left; inputs are taken when a batch starts, tap a job to cancel (refunds the batch in progress); missing ingredients that are hand-craftable are queued first (chain).
 - Click-gather in Mining mode; tools wear.
 - **Recipe browser**: search with `#tag $material @machine t:tier -exclude`; recipes/uses; long-press = recipes, double-tap = uses (R/U on desktop); bookmarks; history.
 - **Planner/ratio calculator** → can emit a blueprint sketch.
@@ -160,7 +160,7 @@ Content details live in [CONTENT.md](CONTENT.md).
 |---|---|
 | P0 Foundation | Scaffold, PWA, worker tick loop, saves/backups, content pipeline + validator |
 | P1 World | Planet gen (wrap, poles, biomes, layers, veins), chunk render, camera (pan/zoom/rotate), Z-slider, day/night, weather, zoom to globe |
-| P2 Primitive | Mining mode, inventory/tools/wear, crafting station, primitive materials & multiblocks, base build, demolition, recipe browser v1, quest book v1, loot crates |
+| P2 Primitive | Mining mode, inventory/tools/wear, hand-craft queue (no bench), primitive materials & multiblocks, base build, demolition, recipe browser v1, quest book v1, loot crates |
 | P3 Steam | Boilers, fluid & item pipes, 6-face config, steam machines, ore ladder, multiblock framework, pollution v1, alerts, overlays |
 | P4 LV | Electricity (all of §6), LV machines/parts/circuits, rubber, acids, roasting, LV generators, electric tools, scanners, maintenance, hazards |
 | P4a | Power core (units, cables/wires, fuse, network solve, loss, overamp burn, overvoltage), steam turbine, lodestone magnet, LV parts, hand-made basic circuit (soldering iron), solder + cupronickel alloys, LV hull, LV machines: macerator, electric furnace, bender, wiremill, lathe, cutter, assembler, ore washer, centrifuge, thermal centrifuge, fluid extractor/solidifier, polarizer |

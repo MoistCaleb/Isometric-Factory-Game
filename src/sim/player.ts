@@ -9,6 +9,7 @@ import { B, BLOCKS } from '../world/blocks';
 import { LAYERS, Tree, type WorldGen } from '../world/gen';
 import { addBase, builtOn, demolish, place, type BaseKind, type Side } from './build';
 import { next } from './rng';
+import { cancel, enqueue } from './craft';
 import { CABLES, CHANNELS, isConduit } from '../data/structures';
 import { topoChanged } from './pipes';
 import { machCmd, type MachCmd } from './machines';
@@ -32,6 +33,9 @@ export type Cmd =
   | { k: 'move'; a: SlotRef; b: SlotRef }
   | { k: 'trash'; a: SlotRef }
   | { k: 'craft'; recipe: string; n: number }
+  /** Queue hand crafts (chain) / cancel queue job i (sim/craft). */
+  | { k: 'cqueue'; recipe: string; n: number }
+  | { k: 'cqcancel'; i: number }
   | { k: 'place'; id: string; x: number; y: number; f: number; r: number; ch?: number }
   /** Pipe/cable block: set channel and/or cut sides (bitmask E W S N up down). */
   | { k: 'conduit'; key: string; ch?: number; cut?: number; trip?: number }
@@ -368,6 +372,8 @@ function run(s: GameState, gen: WorldGen, c: Cmd): ActResult {
     case 'move': return move(s, c.a, c.b);
     case 'trash': box(s, c.a)[c.a.i] = null; return { ok: true };
     case 'craft': return craft(s, c.recipe, c.n);
+    case 'cqueue': return enqueue(s, c.recipe, c.n);
+    case 'cqcancel': return cancel(s, c.i);
     case 'place': return c.id.startsWith('struct:') ? place(s, gen, c.id, c.x, c.y, c.f, c.r, c.ch) : plant(s, gen, c.id, c.x, c.y, c.f);
     case 'harvest': return harvest(s, gen, c.x, c.y, c.f);
     case 'conduit': {

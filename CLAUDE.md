@@ -50,6 +50,7 @@
 | src/sim/quests.ts | P2e quest book (tier chapters + topic chapters `TOPICS` power/mining/chem/logistics/space, topic quests carry `tier`; `req` entries may be any-of lists): `checkQuests` (unlocked + tasks met → 1 done; 2 claimed), `taskProgress`, `questCmd` (qclaim, open crate); data in data/quests (QUESTS, action FLAGS) + data/loot (tables, `crate:<tier>`) |
 | src/sim/power.ts | P4a electricity: `powerNets` (any cable joins any cable on 6 sides; elec/gen machines link on sides not Off; hatch multiblocks excluded), `stepPower` (roles: gens / users / battery buffers / transformer in-out sides; buffers fill pro rata, batteries charge on surplus + discharge on shortfall, loss = drop × distance to nearest gen, overcurrent burns weakest block — fuse first, overvoltage burns cable / explodes machine; breakers trip (`Ent.trip`) instead of burning), `findNets` (uncached, client overlay), `netLoad`, `powerInfo` per controller for the panel |
 | src/sim/blueprints.ts | P5f: Blueprint (offsets, b above storey base, config), copy/rotate/paste/save, `bpCmd` |
+| src/sim/craft.ts | hand-craft queue `s.cq` (save v15): `plan` (chain, ingredients first), `enqueue`/`cancel` (cmds cqueue/cqcancel), `stepCraft` every tick (inputs at batch start, `handTicks`); `craft()` in player.ts stays instant (tests) |
 | src/sim/farm.ts | P5h: planting, growth, breeding, harvest, harvester / crop manager |
 | src/data/crops.ts | P5h: crop species + crosses, saplings, growth constants |
 | src/sim/stats.ts | P5f: production/power/pollution samples (`hist`, `stepStats`, `countMade/Used/Power`) |
@@ -59,7 +60,7 @@
 | src/render/overlays.ts | P3e: pollution quads + pipe boxes geometry (cables yellow) |
 | src/sim/veins.ts | discovery: `pickSample` (hint), `know`, `prospect` (hammer) → `survey(r, depth)` (also thumper); mining ore → exposed |
 | src/sim/build.ts | place/addBase/demolish, `edgeKey` (s/e edges stored as neighbour n/w), `nearSide` |
-| src/sim/ | weather (`sunlight`), state (GameState v14: inv/tools, ents `x,y,b` (block level), base `x,y,f,p`, veins (id → KNOW 1 hint/2 exposed/3 surveyed), mach (ent key → Mach), quests, flags (tutorial actions), pipes (fluid per pipe block), poll (pollution per chunk), spawn, weather, diffs; TPS=20, DAY_TICKS=20 min, `timeOfDay`), step (systems go here), weather, loop (fixed step, max 5 catch-up), rng, worker, client, protocol |
+| src/sim/ | weather (`sunlight`), state (GameState v15: inv/tools, ents `x,y,b` (block level), base `x,y,f,p`, veins (id → KNOW 1 hint/2 exposed/3 surveyed), mach (ent key → Mach), quests, flags (tutorial actions), pipes (fluid per pipe block), poll (pollution per chunk), spawn, weather, diffs; TPS=20, DAY_TICKS=20 min, `timeOfDay`), step (systems go here), weather, loop (fixed step, max 5 catch-up), rng, worker, client, protocol |
 | src/save/ | codec (gzip JSON envelope), migrations (bump STATE_VERSION + add fn), store (IDB: manual + 5 rolling auto) |
 | src/game.ts | controller: boot/load latest, autosave 5 min + on hide, pause on hide, export/import |
 | src/render/renderer.ts | `Renderer`: modes iso/map/globe, camera pan/zoom/rotate, Z-level, day/night, rain, input, hover text; view saved in localStorage `view:<seed>` |
