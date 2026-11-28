@@ -8,7 +8,8 @@ import { controllerAt, controllerInStorey, machineAt, MS, MS_TEXT } from '../sim
 import { ACID, BLIGHT, HAZE, pollKey, SMOG } from '../sim/pollution';
 const pollAt = (pl: Record<string, number> | undefined, key: string) => { const [x, y] = key.split(',').map(Number); return pl?.[pollKey(x, y)] ?? 0; };
 import { STOREY } from '../sim/state';
-import type { ActResult, SlotRef } from '../sim/player';
+import { mineLook, type ActResult, type SlotRef } from '../sim/player';
+import { AREA_MAX, DEPTH_MAX } from '../sim/dig';
 import { nearSide, topInStorey, type BaseKind } from '../sim/build';
 import { isPlantItem } from '../data/crops';
 import { BuildBar } from './BuildBar';
@@ -38,6 +39,8 @@ const ACTS: [Act, string, string, boolean][] = [
 
 interface Feed { id: number; text: string; err?: boolean }
 let feedId = 0;
+/** Tile of the last hand dig (hit progress → mining highlight). */
+let lastMine: { x: number; y: number } | null = null;
 /** Last quest state seen (completion toasts). */
 let lastQ: Record<string, number> | null = null;
 /** Tutorial flags already sent this session. */
@@ -75,7 +78,10 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
   const [buildId, setBuildId] = useState<string | null>(null);
   const [rot, setRot] = useState(0);
   const [baseKind, setBaseKind] = useState<BaseKind>('floor');
-  const [mineTool, setMineTool] = useState<'dig' | 'prospect'>('dig');
+  const [mineTool, setMineTool] = useState<'dig' | 'area' | 'prospect'>('dig');
+  /** Area dig: first corner, depth in layers. */
+  const [digAnchor, setDigAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [digDepth, setDigDepth] = useState(1);
   const [journal, setJournal] = useState(false);
   const [, setVeinTick] = useState(0);
   const [machKey, setMachKey] = useState<string | null>(null);
@@ -108,7 +114,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
   };
   useEffect(() => {
     game.sim.onStats = (st) => {
-      setStats(st); renderer.setStatuses(game.showcase ? Object.fromEntries(Object.keys(renderer.entities).map((k) => [k, 1])) : st.ms); renderer.setPollution(st.pl); renderer.setPowerLoad(st.pn); renderer.setHaz(st.hz);
+      setStats(st); renderer.setDigJob(st.dj); renderer.setStatuses(game.showcase ? Object.fromEntries(Object.keys(renderer.entities).map((k) => [k, 1])) : st.ms); renderer.setPollution(st.pl); renderer.setPowerLoad(st.pn); renderer.setHaz(st.hz);
       const now = performance.now(), list: Alert[] = [];
       for (const [k, s] of Object.entries(st.ms ?? {})) {
         const ma = machineAt(renderer.entities, k);
@@ -142,7 +148,10 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       if (r.ents || r.base) renderer.applyBuild(r.ents, r.base);
       if (r.veins && Object.keys(r.veins).length) { renderer.applyVeins(r.veins); setTimeout(() => setVeinTick((t) => t + 1), 50); }
       setInv({ inv: game.sim.inv, tools: game.sim.tools });
-      if (!r.sim) setDig(r.progress && r.target ? `${r.target} ${r.progress[0]}/${r.progress[1]}` : null);
+      if (!r.sim) {
+        setDig(r.progress && r.target ? `${r.target} ${r.progress[0]}/${r.progress[1]}` : null);
+        renderer.digProg = r.progress && lastMine ? { ...lastMine, f: r.progress[0] / r.progress[1] } : null;
+      }
       const reg = registry();
       for (const g of r.gained ?? []) push(`+${g.n} ${reg.item(g.id)?.name ?? g.id}`);
       if (r.msg) push(r.msg, !r.ok);
@@ -175,7 +184,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
     renderer.act = a; setAct(a); setDig(null);
     // Mining works at the surface and below; building at the surface and above.
     if ((a === 'mine' && renderer.view.level > 0) || ((a === 'build' || a === 'base' || a === 'demolish' || a === 'blueprint') && renderer.view.level < 0)) renderer.setLevel(0);
-    setBpAnchor(null);
+    setBpAnchor(null); setDigAnchor(null);
   };
 
   // Tile clicks + ghost preview for the active mode.
@@ -183,7 +192,10 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
     renderer.ghost = act === 'build' && buildId ? (isPlantItem(buildId) ? null : { kind: 'struct', id: buildId.replace('struct:', ''), r: rot })
       : act === 'base' ? { kind: 'base', part: baseKind } : act === 'demolish' ? { kind: 'demolish' }
       : act === 'blueprint' && bpTool === 'copy' && bpAnchor ? { kind: 'area', ax: bpAnchor.x, ay: bpAnchor.y }
+      : act === 'mine' && mineTool === 'area' && digAnchor ? { kind: 'area', ax: digAnchor.x, ay: digAnchor.y }
       : act === 'blueprint' && typeof bpTool === 'number' && game.sim.bps[bpTool] ? bpGhost(game.sim.bps[bpTool], rot) : null;
+    renderer.holdDig = act === 'mine' && mineTool === 'dig';
+    renderer.mineLook = (x, y, z) => mineLook({ diffs: renderer.diffMap, ents: renderer.entities, base: renderer.baseMap, inv: game.sim.inv, tools: game.sim.tools }, renderer.world!, x, y, z);
     renderer.onTile = (x, y, level, fx, fy, block) => {
       const say = (m: string) => push(m, true);
       if (act === 'view') {
@@ -203,7 +215,13 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
         return;
       }
       if (act === 'mine' && mineTool === 'prospect') return game.sim.cmd({ k: 'prospect', x, y });
-      if (act === 'mine') return level > 0 ? say('Mining works at the surface and below') : game.sim.cmd({ k: 'mine', x, y, z: -level });
+      if (act === 'mine' && level > 0) return say('Mining works at the surface and below');
+      if (act === 'mine' && mineTool === 'area') {
+        if (!digAnchor) return setDigAnchor({ x, y });
+        setDigAnchor(null);
+        return game.sim.cmd({ k: 'areadig', x0: digAnchor.x, y0: digAnchor.y, x1: x, y1: y, z: -level, n: digDepth });
+      }
+      if (act === 'mine') { lastMine = { x, y }; return game.sim.cmd({ k: 'mine', x, y, z: -level }); }
       if (level < 0) return say('Build at the surface or above');
       if (act === 'blueprint') {
         if (typeof bpTool === 'number') return game.sim.cmd({ k: 'bppaste', i: bpTool, x, y, f: level, r: rot });
@@ -220,7 +238,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
         game.sim.cmd({ k: 'demolish', x, y, f: level, side: edge ? nearSide(fx, fy) : undefined });
       }
     };
-  }, [act, buildId, rot, baseKind, mineTool, bpTool, bpAnchor, inv]);
+  }, [act, buildId, rot, baseKind, mineTool, bpTool, bpAnchor, digAnchor, digDepth, inv]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -376,10 +394,16 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       )}
       {iso && !menu && !book && !bag && !qbook && act === 'mine' && (
         <div class="buildbar">
-          <button class={mineTool === 'dig' ? 'on' : ''} onClick={() => setMineTool('dig')} title="Dig (tap to mine; picks up ore samples)">⛏ <span class="lbl">dig</span></button>
+          <button class={mineTool === 'dig' ? 'on' : ''} onClick={() => { setMineTool('dig'); setDigAnchor(null); }} title="Dig (tap or hold to mine; picks up ore samples)">⛏ <span class="lbl">dig</span></button>
+          <button class={mineTool === 'area' ? 'on' : ''} onClick={() => setMineTool('area')} title={`Area dig: tap two corners (up to ${AREA_MAX}×${AREA_MAX}); dug layer by layer at hand speed`}>⬚ <span class="lbl">area</span></button>
+          {mineTool === 'area' && <>
+            <button onClick={() => setDigDepth((d) => Math.max(1, d - 1))} disabled={digDepth <= 1} title="Fewer layers">−</button>
+            <span title="Layers deep">{digDepth}↓</span>
+            <button onClick={() => setDigDepth((d) => Math.min(DEPTH_MAX, d + 1))} disabled={digDepth >= DEPTH_MAX} title="More layers">+</button>
+          </>}
           <button class={mineTool === 'prospect' ? 'on' : ''} disabled={!inv.tools.some((t) => t?.id.startsWith('tool:prospector') || t?.id.startsWith('tool:scanner'))}
-            onClick={() => setMineTool('prospect')} title="Prospect (P) — needs a prospector's hammer or a handheld scanner">🔍 <span class="lbl">prospect</span></button>
-          <span class="dim">{mineTool === 'prospect' ? (inv.tools.some((t) => t?.id.startsWith('tool:scanner')) ? 'Tap to scan veins within 32 tiles, to layer 16 (4 kJ; else the hammer)' : 'Tap to survey veins within 24 tiles, to layer 8') : 'Coloured rocks on the ground are ore samples — tap to pick up'}</span>
+            onClick={() => { setMineTool('prospect'); setDigAnchor(null); }} title="Prospect (P) — needs a prospector's hammer or a handheld scanner">🔍 <span class="lbl">prospect</span></button>
+          <span class="dim">{mineTool === 'prospect' ? (inv.tools.some((t) => t?.id.startsWith('tool:scanner')) ? 'Tap to scan veins within 32 tiles, to layer 16 (4 kJ; else the hammer)' : 'Tap to survey veins within 24 tiles, to layer 8') : mineTool === 'area' ? (stats.dj ? 'An area is being dug — tap ⛏ by the hotbar to cancel' : digAnchor ? 'Tap the opposite corner' : 'Tap the first corner') : 'Tap or hold to dig · coloured rocks are ore samples'}</span>
         </div>
       )}
       {iso && !menu && !book && !bag && !qbook && act === 'blueprint' && (
@@ -417,7 +441,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
         onMove={(a, b) => game.sim.cmd({ k: 'move', a, b })} onTrash={(a) => game.sim.cmd({ k: 'trash', a })} onOpen={(id) => game.sim.cmd({ k: 'open', id })}
         onToggle={() => { setBag(!bag); setBook(false); setSel(null); }} onLook={openLook}
         recipesOpen={book} onRecipes={() => { setBook(!book); setBag(false); setMenu(false); }}
-        cq={stats.cq ?? []} onCancel={(i) => game.sim.cmd({ k: 'cqcancel', i })} />
+        cq={stats.cq ?? []} onCancel={(i) => game.sim.cmd({ k: 'cqcancel', i })} dj={stats.dj} onDigCancel={() => game.sim.cmd({ k: 'digcancel' })} />
       {qbook && !menu && (
         <Quests quests={stats.q ?? {}} flags={stats.fl ?? {}} inv={inv} ents={renderer.entities} onClaim={(id) => game.sim.cmd({ k: 'qclaim', id })}
           onLook={(l) => { setQbook(false); openLook(l); }} onClose={() => setQbook(false)} />

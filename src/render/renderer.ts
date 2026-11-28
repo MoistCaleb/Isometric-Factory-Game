@@ -9,13 +9,14 @@ import { nearSide, STRUCT, topInStorey } from '../sim/build';
 import { B, BLOCKS, isOre } from '../world/blocks';
 import { LAYERS, Tree, Water, worldGen, type WorldGen } from '../world/gen';
 import { planetMap } from '../world/map';
-import { buildChunk, CH, disposeChunk } from './chunks';
+import { buildChunk, CH, disposeChunk, topOf } from './chunks';
 import { buildStructs, ghostGeometry, type Puff, type Spin } from './structures';
 import { multiCells } from '../data/structures';
 import { buildVeinOverlay, disposeOverlay, knownVeins, mineralName, veinsAtTile, type KnownVein } from './veins';
 import type { Ent } from '../sim/state';
 import { hazGeometry, pipeGeometry, pollGeometry, powerGeometry } from './overlays';
 import { findNets, type PNet } from '../sim/power';
+import type { DigJob } from '../sim/dig';
 import { BLIGHT, HAZE, POLL_CH, SMOG } from '../sim/pollution';
 
 export type Mode = 'iso' | 'map' | 'globe';
@@ -38,6 +39,7 @@ const ISO_ZOOM: [number, number] = [5, 110];
 const GLOBE_DIST: [number, number] = [1.6, 6];
 const GLOBE_ENTER = 3.8; // whole planet in view when zooming out of the map
 const ELEV = Math.atan(1 / Math.SQRT2);
+const HOLD_DELAY = 280, HOLD_MS = 250; // hold-to-dig: 4 hits/s (= area dig, sim/dig HIT_TICKS)
 const MAX_CACHE = 400; // hard cap on chunk meshes
 const KEEP_FRAMES = 90; // off-screen chunks are freed after ~1.5 s (short grace avoids rebuild thrash while panning)
 const CULL_PAD = 3; // tiles: side faces and trees poke slightly past a chunk's ground footprint
@@ -73,6 +75,22 @@ export class Renderer {
   ghost: Ghost | null = null;
   /** Tile under the mouse (iso). */
   cursor: { x: number; y: number; fx: number; fy: number } | null = null;
+  /** Mining highlight (set by the UI): what a tap at (x, y, layer z) would hit. */
+  mineLook?: (x: number, y: number, z: number) => { z: number; ok: boolean; label: string };
+  /** Hold-to-dig on (mining, dig tool): a held pointer repeats taps every HOLD_MS. */
+  holdDig = false;
+  /** Progress of the block being dug by hand: tile + fraction. */
+  digProg: { x: number; y: number; f: number } | null = null;
+  private dj: DigJob | null = null;
+  private mineMark = new THREE.Group();
+  private mineFill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false, depthTest: false }));
+  private mineBase = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28, depthWrite: false, depthTest: false }));
+  private jobMark = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1).translate(0.5, -0.5, 0.5)), new THREE.LineBasicMaterial({ color: 0x60c0ff, transparent: true, depthTest: false }));
+  private lookSig = '';
+  private diffVer = 0;
+  private look: { z: number; ok: boolean; label: string; h: number } | null = null;
+  private holdTimer = 0;
+  private holdRep = 0;
 
   private r: THREE.WebGLRenderer;
   private gen?: WorldGen;
@@ -151,7 +169,7 @@ export class Renderer {
 
   // input
   private pointers = new Map<number, { x: number; y: number }>();
-  private drag?: { grab?: THREE.Vector3; x: number; y: number; sx: number; sy: number; t: number; moved: boolean };
+  private drag?: { grab?: THREE.Vector3; x: number; y: number; sx: number; sy: number; t: number; moved: boolean; held?: boolean };
   private pinch = 0;
   private keys = new Set<string>();
   private last = performance.now();
@@ -163,7 +181,7 @@ export class Renderer {
     this.iso.add(this.terrain, this.hemi, this.sun, this.sun.target);
     (this.grid.material as THREE.Material).transparent = true;
     (this.grid.material as THREE.Material).opacity = 0.25;
-    this.iso.add(this.grid, this.structs, this.structsGlass, this.ghostMesh, this.multiGhost, this.sel, this.glowMesh, this.spinMesh, this.puffMesh);
+    this.iso.add(this.grid, this.structs, this.structsGlass, this.ghostMesh, this.multiGhost, this.sel, this.glowMesh, this.spinMesh, this.puffMesh, this.mineMark, this.jobMark);
     for (const m of [this.glowMesh, this.spinMesh, this.puffMesh]) m.frustumCulled = false;
     this.spinMesh.count = this.puffMesh.count = 0;
     {
@@ -171,6 +189,12 @@ export class Renderer {
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0xffd040, transparent: true, depthTest: false }));
       const fill = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.12, depthWrite: false }));
       edges.renderOrder = 10; this.sel.add(fill, edges); this.sel.visible = false;
+      // Mining target: square outline on the tile top (green = diggable, red = not) + a fill that grows with progress.
+      const sq = new THREE.BufferGeometry().setFromPoints([[0, 0], [1, 0], [1, 0], [1, 1], [1, 1], [0, 1], [0, 1], [0, 0]].map(([a, b]) => new THREE.Vector3(a, 0, b)));
+      const line = new THREE.LineSegments(sq, new THREE.LineBasicMaterial({ color: 0x60ff80, transparent: true, depthTest: false }));
+      line.renderOrder = this.mineBase.renderOrder = this.mineFill.renderOrder = this.jobMark.renderOrder = 11;
+      this.mineFill.renderOrder = 12;
+      this.mineMark.add(line, this.mineBase, this.mineFill); this.mineMark.visible = this.jobMark.visible = false;
     }
     this.structs.frustumCulled = this.structsGlass.frustumCulled = this.ghostMesh.frustumCulled = this.multiGhost.frustumCulled = false;
 
@@ -313,6 +337,7 @@ export class Renderer {
   /** Apply world diff changes from the sim and rebuild the touched chunks (and neighbours sharing an edge). */
   applyChanges(ch: Record<string, number>) {
     const ncx = Math.ceil(this.p.w / CH), drop = new Set<string>();
+    this.diffVer++;
     for (const [k, b] of Object.entries(ch)) {
       this.diffs[k] = b;
       const [x, y] = k.split(',').map(Number);
@@ -339,6 +364,10 @@ export class Renderer {
   }
   /** Highlight the machine whose panel is open (null clears). */
   setSelected(key: string | null) { this.selKey = key; }
+  /** Running area dig job (sim stats), drawn as a box around its remaining layers. */
+  setDigJob(j: DigJob | null | undefined) { this.dj = j ?? null; }
+  get diffMap() { return this.diffs; }
+  get baseMap() { return this.base; }
   get entities() { return this.ents; }
   get width() { return this.p.w; }
 
@@ -411,7 +440,8 @@ export class Renderer {
 
   private updateGhost() {
     const v = this.view, c = this.cursor, g = this.ghost;
-    const on = !!(c && g && v.level >= 0 && (this.act === 'build' || this.act === 'base' || this.act === 'demolish' || this.act === 'blueprint'));
+    const mineArea = this.act === 'mine' && g?.kind === 'area' && v.level <= 0;
+    const on = !!(c && g && (mineArea || (v.level >= 0 && (this.act === 'build' || this.act === 'base' || this.act === 'demolish' || this.act === 'blueprint'))));
     this.ghostMesh.visible = on;
     if (!on) return;
     const side = g!.kind === 'base' ? nearSide(c!.fx, c!.fy) : '';
@@ -424,7 +454,7 @@ export class Renderer {
         this.ghostMesh.geometry.dispose();
         this.ghostMesh.geometry = ghostGeometry({ kind: 'area', x0: Math.min(0, dx), y0: Math.min(0, dy), x1: Math.max(0, dx) + 1, y1: Math.max(0, dy) + 1 });
       }
-      this.ghostMesh.position.set(Math.floor(near(g!.ax)), Math.max(0, v.level) * STOREY + 0.02, g!.ay);
+      this.ghostMesh.position.set(Math.floor(near(g!.ax)), (mineArea ? Math.min(v.level, 0) : Math.max(0, v.level) * STOREY) + 0.02, g!.ay);
       return;
     }
     const sig = g!.kind === 'bp' ? `bp${g!.sig}` : JSON.stringify(g) + side;
@@ -434,6 +464,41 @@ export class Renderer {
       this.ghostMesh.geometry = ghostGeometry(g!.kind === 'base' ? { kind: 'base', part: g!.part, side } : g!);
     }
     this.ghostMesh.position.set(Math.floor(near(c!.x)), this.ghostY(c!.x, c!.y) + 0.01, c!.y);
+  }
+
+  /** Mining highlight under the cursor + the area-dig job box. */
+  private updateMine(now: number) {
+    const v = this.view, c = this.cursor, gen = this.gen!;
+    const near = (x: number) => v.x + mod(x - v.x + this.p.w / 2, this.p.w) - this.p.w / 2;
+    const j = this.dj;
+    this.jobMark.visible = !!j && v.level <= 0;
+    if (j && this.jobMark.visible) {
+      const top = -j.z, d = j.z1 - j.z + 1;
+      this.jobMark.position.set(Math.floor(near(j.x)), top + 0.02, j.y);
+      this.jobMark.scale.set(j.w, d, j.h);
+      (this.jobMark.material as THREE.LineBasicMaterial).opacity = 0.6 + 0.4 * Math.sin(now / 200);
+    }
+    const on = this.act === 'mine' && this.holdDig && !!c && v.level <= 0 && !!this.mineLook && !this.ghost;
+    this.mineMark.visible = on;
+    if (!on) { this.look = null; return; }
+    const sig = `${c!.x},${c!.y},${v.level},${this.structVer},${this.diffVer}`;
+    if (sig !== this.lookSig) {
+      this.lookSig = sig;
+      const l = this.mineLook!(c!.x, c!.y, -v.level);
+      this.look = { ...l, h: topOf(gen, c!.x, c!.y, Math.min(v.level, 0), v.xray, this.diffs).h };
+      const line = this.mineMark.children[0] as THREE.LineSegments;
+      (line.material as THREE.LineBasicMaterial).color.setHex(l.ok ? 0x60ff80 : 0xff5050);
+      (this.mineBase.material as THREE.MeshBasicMaterial).color.setHex(l.ok ? 0x60ff80 : 0xff5050);
+      (this.mineFill.material as THREE.MeshBasicMaterial).color.setHex(0xffd040);
+    }
+    const l = this.look!;
+    this.mineMark.position.set(Math.floor(near(c!.x)), Math.min(v.level, 0) + l.h + 0.03, c!.y);
+    // Hit progress: a yellow square growing from the centre.
+    const p = this.digProg && this.digProg.x === c!.x && this.digProg.y === c!.y ? this.digProg.f : 0;
+    this.mineFill.visible = p > 0;
+    this.mineFill.scale.set(Math.max(0.05, p), 1, Math.max(0.05, p));
+    this.mineFill.position.set(0.5, 0.001, 0.5);
+    (this.mineFill.material as THREE.MeshBasicMaterial).opacity = 0.7;
   }
 
   private updateSelected(now: number) {
@@ -626,6 +691,7 @@ export class Renderer {
       this.updateStructs();
       this.updateGhost();
       this.updateSelected(now);
+      this.updateMine(now);
       this.updateVeins(this.veinIso, Math.max(0, -v.level), Math.min(v.level, 0) + 0.04, 1);
       this.updatePoll(this.pollIso, this.levelY + 0.06, Math.max(64, v.zoom * 3), !!v.poll);
       this.updatePipes(); this.updatePower(); this.updateHaz();
@@ -692,7 +758,16 @@ export class Renderer {
       if (this.pointers.size === 1) {
         const [nx, ny] = this.ndc(e.clientX, e.clientY);
         this.drag = { grab: this.view.mode === 'iso' ? this.groundAt(nx, ny) ?? undefined : undefined, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
-      } else { this.drag = undefined; this.pinch = this.pinchDist(); }
+        // Hold to dig: after HOLD_DELAY without moving, tap repeatedly at the pointer (it no longer pans; sweep to aim).
+        if (this.view.mode === 'iso' && this.act === 'mine' && this.holdDig) this.holdTimer = window.setTimeout(() => {
+          const d = this.drag;
+          if (!d || d.moved || this.pointers.size !== 1) return;
+          d.held = true; d.grab = undefined;
+          const tap = () => { if (this.drag === d) this.click(d.x, d.y); };
+          tap();
+          this.holdRep = window.setInterval(tap, HOLD_MS);
+        }, HOLD_DELAY);
+      } else { this.stopHold(); this.drag = undefined; this.pinch = this.pinchDist(); }
     });
     c.addEventListener('pointermove', (e) => {
       const p = this.pointers.get(e.pointerId);
@@ -703,15 +778,17 @@ export class Renderer {
         this.pinch = d;
         return;
       }
+      if (this.drag?.held) { this.drag.x = e.clientX; this.drag.y = e.clientY; this.hover(e.clientX, e.clientY); return; }
       if (this.drag) {
-        if (Math.hypot(e.clientX - this.drag.sx, e.clientY - this.drag.sy) > 6) this.drag.moved = true;
+        if (Math.hypot(e.clientX - this.drag.sx, e.clientY - this.drag.sy) > 6) { this.drag.moved = true; clearTimeout(this.holdTimer); }
         this.panPx(e.clientX, e.clientY);
       } else this.hover(e.clientX, e.clientY);
     });
     const up = (e: PointerEvent) => {
       const d = this.drag;
       this.pointers.delete(e.pointerId);
-      if (d && !d.moved && performance.now() - d.t < 500) this.click(e.clientX, e.clientY);
+      this.stopHold();
+      if (d && !d.moved && !d.held && performance.now() - d.t < 500) this.click(e.clientX, e.clientY);
       this.drag = undefined;
       if (this.pointers.size < 2) this.pinch = 0;
     };
@@ -736,6 +813,8 @@ export class Renderer {
     window.addEventListener('keyup', (e: KeyboardEvent) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
   }
+
+  private stopHold() { clearTimeout(this.holdTimer); clearInterval(this.holdRep); }
 
   private pinchDist() {
     const [a, b] = [...this.pointers.values()];
@@ -841,6 +920,8 @@ export class Renderer {
     const v = this.view;
     const t = this.tileAt(px, py);
     if (v.mode === 'iso') {
+      // Touch has no hover: a tap moves the cursor (mining highlight, area ghost).
+      if (t && this.gen?.inBounds(t.y)) this.cursor = { x: t.x, y: t.y, fx: t.fx ?? 0.5, fy: t.fy ?? 0.5 };
       if (t) this.onTile?.(t.x, t.y, v.level, t.fx ?? 0.5, t.fy ?? 0.5, this.blockAt(px, py) ?? undefined);
       return;
     }
@@ -854,7 +935,8 @@ export class Renderer {
     const t = this.tileAt(px, py), gen = this.gen;
     this.cursor = t && gen?.inBounds(t.y) && this.view.mode === 'iso' ? { x: t.x, y: t.y, fx: t.fx ?? 0.5, fy: t.fy ?? 0.5 } : null;
     if (!t || !gen || !gen.inBounds(t.y)) return this.onHover?.(null);
-    this.onHover?.(this.describe(t.x, t.y));
+    const l = this.act === 'mine' && this.holdDig && this.view.mode === 'iso' && this.view.level <= 0 ? this.mineLook?.(t.x, t.y, -this.view.level) : undefined;
+    this.onHover?.(this.describe(t.x, t.y) + (l?.label ? ` — ⛏ ${l.label}` : ''));
   }
 
   describe(x: number, y: number): string {

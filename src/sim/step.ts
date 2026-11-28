@@ -2,6 +2,7 @@
 import type { WorldGen } from '../world/gen';
 import { stepFarm } from './farm';
 import { stepCraft } from './craft';
+import { stepDig } from './dig';
 import { stepMachines } from './machines';
 import { stepPipes } from './pipes';
 import { stepPollution } from './pollution';
@@ -16,7 +17,7 @@ export function step(s: GameState, gen?: WorldGen): void {
   s.playSeconds = s.tick / TPS;
   stepWeather(s);
   stepCraft(s);
-  if (gen) { stepMachines(s, gen); stepFarm(s, gen); stepPipes(s, gen); stepPower(s, gen); stepPollution(s, gen); }
+  if (gen) { stepDig(s, gen); stepMachines(s, gen); stepFarm(s, gen); stepPipes(s, gen); stepPower(s, gen); stepPollution(s, gen); }
   stepQuests(s);
   stepStats(s);
 }

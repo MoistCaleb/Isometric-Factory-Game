@@ -29,7 +29,7 @@ export const seabedH = (d: number) => -0.3 - 0.15 * Math.min(d, 8) - 0.04 * Math
 const darken = (c: number, f: number) => (Math.round(((c >> 16) & 255) * f) << 16) | (Math.round(((c >> 8) & 255) * f) << 8) | Math.round((c & 255) * f);
 
 /** Height of a tile's top face relative to the layer plane. Dug-out (air) blocks show as pits onto the block below. */
-function topOf(gen: WorldGen, x: number, y: number, level: number, xray: boolean, diffs: Record<string, number>): { h: number; c: number; w?: number } {
+export function topOf(gen: WorldGen, x: number, y: number, level: number, xray: boolean, diffs: Record<string, number>): { h: number; c: number; w?: number } {
   if (!gen.inBounds(y)) return { h: -2, c: 0 };
   const xw = gen.wrapX(x);
   // A block shows what it really is (ores included) once revealed: at the surface, or next to / under a dug-out block.

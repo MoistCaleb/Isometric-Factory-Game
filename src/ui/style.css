@@ -213,5 +213,6 @@ button.on { border-color: var(--acc); color: var(--acc); }
 .cq { position: relative; }
 .cq .slot { width: 36px; height: 36px; }
 .cq.wait .slot { opacity: .5; border-color: #c84; }
+.digjob { font-size: 18px; }
 .cqp { position: absolute; left: 2px; bottom: 2px; height: 3px; background: var(--acc); border-radius: 2px; pointer-events: none; transition: width .25s linear; }
 @media (max-height: 500px), (max-width: 760px) { .cqbar { max-width: max(36px, calc(50% - var(--sl) - 290px)); } .cq .slot { width: 30px; height: 30px; } }

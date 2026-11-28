@@ -11,7 +11,7 @@ import type { TierId } from './tiers';
 export const UI_FLAGS = ['pan', 'zoom', 'rotate', 'level_down', 'level_up', 'map', 'globe', 'pause', 'bag', 'search', 'uses',
   'bookmark', 'journal', 'overlay', 'machine', 'pipe_overlay', 'poll_overlay', 'alerts', 'power_overlay', 'planner', 'stats'] as const;
 
-export const SIM_FLAGS = ['mine', 'chop', 'sample', 'craft', 'chain', 'move', 'place', 'stack', 'upper', 'base', 'demolish', 'prospect', 'mload',
+export const SIM_FLAGS = ['mine', 'area', 'chop', 'sample', 'craft', 'chain', 'move', 'place', 'stack', 'upper', 'base', 'demolish', 'prospect', 'mload',
   'mfuel', 'mtake', 'crank', 'mfill', 'mdump', 'open', 'qclaim', 'mface', 'cput', 'tap', 'thump', 'lboiler', 'powered',
   'cell', 'corrode', 'brine', 'chlorine', 'hydrochloric_acid', 'sulfur_dioxide', 'sulfuric_acid',
   'discharge', 'xfmr', 'xfmr_up', 'overvolt', 'trip', 'breaker', 'battery',
@@ -92,11 +92,12 @@ export const QUESTS: QuestDef[] = [
   // ---- Hands and tools ----
   { id: 'gather', chapter: 'P', title: 'Sticks and Stones', req: ['welcome'], reward: P1,
     text: [
-      'Switch to **Mining** (⛏ on the left, or **X**) and tap the ground. Each tap is one hit; tougher blocks take several (the counter shows progress).',
+      'Switch to **Mining** (⛏ on the left, or **X**) and tap the ground. Each tap is one hit; tougher blocks take several (the crack shows progress). **Hold** to keep hitting. The outline shows the block you will hit — red means it can\'t be dug yet (hover or tap to see why).',
+      'For bigger holes pick **⬚ area** in the mining bar, set the depth, then tap two corners: the rectangle (up to 8×8) is dug layer by layer while you do other things. Tap the ⛏ job by the hotbar to cancel.',
       'By hand you dig soil slowly. **Grass** drops dirt and sometimes **plant fiber** or **straw**. **Gravel** is the best place to find **flint shards**; dirt, silt and sand give them rarely.',
       'Tapping a tree with bare hands snaps off **sticks** (and fiber) — felling it needs an axe.',
     ],
-    tasks: [flag('mine', 'Dig a block'), have('shard:flint', 3), have('stick:wood', 4), have('fiber', 4)] },
+    tasks: [flag('mine', 'Dig a block'), flag('area', 'Dig an area'), have('shard:flint', 3), have('stick:wood', 4), have('fiber', 4)] },
   { id: 'inventory', chapter: 'P', title: 'Pockets', req: ['gather'], reward: P1,
     text: [
       'Your inventory is **global**: 27 bag slots plus 9 **tool slots** (the bar at the bottom). Stacks hold 64.',

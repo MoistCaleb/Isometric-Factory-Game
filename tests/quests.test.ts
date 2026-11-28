@@ -14,7 +14,7 @@ describe('quests', () => {
   it('completes when unlocked + tasks met, claims a crate once, crate opens into loot', () => {
     const s = newGame(7);
     give(s, 'shard:flint', 3); give(s, 'stick:wood', 4); give(s, 'fiber', 4);
-    s.flags.mine = 1;
+    s.flags.mine = 1; s.flags.area = 1;
     run(s, 40);
     expect(s.quests.gather).toBeUndefined(); // locked behind 'welcome'
     expect(apply(s, gen, { k: 'qclaim', id: 'gather' }).msg).toBe('Not complete yet');

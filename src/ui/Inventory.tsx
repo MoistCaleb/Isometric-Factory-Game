@@ -12,6 +12,7 @@ let pressT = 0, longFired = false, lastTap = { id: '', t: 0 };
 import { BATT_J } from '../data/machines';
 import { fmtJ } from './format';
 import { handRecipe, type CraftJob } from '../sim/craft';
+import { digDone, type DigJob } from '../sim/dig';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -72,9 +73,12 @@ interface Props {
   onRecipes: () => void;
   cq: CraftJob[];
   onCancel: (i: number) => void;
+  /** Area dig job (sim/dig) + cancel. */
+  dj?: DigJob;
+  onDigCancel: () => void;
 }
 
-export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpen, onToggle, onLook, recipesOpen, onRecipes, cq, onCancel }: Props) {
+export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpen, onToggle, onLook, recipesOpen, onRecipes, cq, onCancel, dj, onDigCancel }: Props) {
   const tap = (r: SlotRef, sl: Slot | null) => {
     if (!sel) { if (sl) onSel(r); return; }
     if (sel.box === r.box && sel.i === r.i) return onSel(null);
@@ -97,8 +101,14 @@ export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpe
           </div>
         </div>
       )}
-      {cq.length > 0 && (
+      {(cq.length > 0 || dj) && (
         <div class="cqbar">
+          {dj && (() => { const [d, n] = digDone(dj); return (
+            <div class="cq" title={`Area dig ${dj.w}×${dj.h}, layer ${dj.z} of ${dj.z0}–${dj.z1} · ${dj.n} dug · tap to cancel`}>
+              <button class="slot digjob" onClick={onDigCancel}>⛏<span class="n">{n - d}</span></button>
+              <span class="cqp" style={{ width: `${(100 * d) / n}%` }} />
+            </div>
+          ); })()}
           {cq.map((j, i) => {
             const o = handRecipe(j.r)?.outputs[0];
             return (

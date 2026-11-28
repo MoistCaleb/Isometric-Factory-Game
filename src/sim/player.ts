@@ -10,6 +10,7 @@ import { LAYERS, Tree, type WorldGen } from '../world/gen';
 import { addBase, builtOn, demolish, place, type BaseKind, type Side } from './build';
 import { next } from './rng';
 import { cancel, enqueue } from './craft';
+import { areaDig, cancelDig } from './dig';
 import { CABLES, CHANNELS, isConduit } from '../data/structures';
 import { topoChanged } from './pipes';
 import { machCmd, type MachCmd } from './machines';
@@ -36,6 +37,9 @@ export type Cmd =
   /** Queue hand crafts (chain) / cancel queue job i (sim/craft). */
   | { k: 'cqueue'; recipe: string; n: number }
   | { k: 'cqcancel'; i: number }
+  /** Area dig (sim/dig): rectangle from layer z down n layers / cancel it. */
+  | { k: 'areadig'; x0: number; y0: number; x1: number; y1: number; z: number; n: number }
+  | { k: 'digcancel' }
   | { k: 'place'; id: string; x: number; y: number; f: number; r: number; ch?: number }
   /** Pipe/cable block: set channel and/or cut sides (bitmask E W S N up down). */
   | { k: 'conduit'; key: string; ch?: number; cut?: number; trip?: number }
@@ -228,10 +232,11 @@ const speed = (level: number) => 1 + 0.5 * level;
 /** Electric drills and chainsaws work twice as fast as a hand tool of their level (P4d). */
 const tspeed = (t: { level: number; elec?: boolean }) => speed(t.level) * (t.elec ? 2 : 1);
 
-function hit(s: GameState, key: string, need: number): ActResult | null {
-  if (s.dig?.key !== key) s.dig = { key, hits: 0 };
-  if (++s.dig.hits < need) return { ok: true, progress: [s.dig.hits, need] };
-  s.dig = undefined;
+/** One hit on `key`; `h` holds the progress (the player's `s.dig`, or an area-dig job's). */
+function hit(h: { dig?: { key: string; hits: number } }, key: string, need: number): ActResult | null {
+  if (h.dig?.key !== key) h.dig = { key, hits: 0 };
+  if (++h.dig.hits < need) return { ok: true, progress: [h.dig.hits, need] };
+  h.dig = undefined;
   return null;
 }
 
@@ -306,43 +311,75 @@ export function mine(s: GameState, gen: WorldGen, xIn: number, y: number, zIn: n
     const tree = gen.tree(x, y);
     if (tree && blockAt(s, gen, x, y, 0) !== B.air) return chop(s, x, y, tree);
   }
-  let z = zIn, b = blockAt(s, gen, x, y, z);
-  while (b === B.air && z < LAYERS.bedrock) b = blockAt(s, gen, x, y, ++z);
-  const def = BLOCKS[b];
-  if (def.liquid) return { ok: false, msg: `Can't dig ${def.name.toLowerCase()}` };
-  if (def.unbuildable) return { ok: false, msg: `${def.name} is too hard` };
-  if (z > 0 && BLOCKS[blockAt(s, gen, x, y, z - 1)].liquid) return { ok: false, msg: 'Under water — needs an offshore rig' };
-  if (!exposed(s, gen, x, y, z)) return { ok: false, msg: 'Dig down from above or beside it first' };
+  const t = digTarget(s, gen, x, y, zIn);
+  return t.msg ? { ok: false, target: t.name, msg: t.msg } : digBlock(s, gen, x, y, t.z, s, t);
+}
 
+/** What a mining tap at (x, y, zIn) would do, for the client highlight (no side effects). z = layer of the target,
+ * h = draw height offset hint ('top' of the tile), ok = it would make progress. */
+export function mineLook(s: Pick<GameState, 'diffs' | 'tools' | 'inv' | 'ents' | 'base'>, gen: WorldGen, xIn: number, y: number, zIn: number): { z: number; ok: boolean; label: string } {
+  const x = gen.wrapX(xIn);
+  if (!gen.inBounds(y)) return { z: zIn, ok: false, label: '' };
+  if (zIn === 0) {
+    if (s.diffs[`${x},${y},s`] === undefined && gen.sample(x, y)) return { z: 0, ok: true, label: 'Pick up ore sample' };
+    const e = s.ents[`${x},${y},0`];
+    if (e?.s === 'tree') return (e.g ?? 0) < 1 ? { z: 0, ok: false, label: 'Sapling — still growing' } : { z: 0, ok: !!bestTool(s, 'axe'), label: bestTool(s, 'axe') ? 'Fell tree' : 'Tree — needs an axe' };
+    if (builtOn(s as GameState, x, y)) return { z: 0, ok: false, label: 'Built on — demolish it first' };
+    if (s.diffs[`${x},${y},p`] === undefined && gen.plant(x, y)) return { z: 0, ok: true, label: 'Pick wild plant' };
+    if (s.diffs[`${x},${y},t`] === undefined && gen.tree(x, y) && blockAt(s as GameState, gen, x, y, 0) !== B.air)
+      return { z: 0, ok: true, label: bestTool(s, 'axe') ? 'Fell tree' : 'Tree — bare hands snap twigs' };
+  }
+  const t = digTarget(s, gen, x, y, zIn);
+  return { z: t.z, ok: !t.msg, label: t.msg ?? `${t.name} · ${t.need} hit${t.need === 1 ? '' : 's'}` };
+}
+
+export interface DigTarget { z: number; name: string; msg?: string; need?: number; tool?: { i: number; level: number; elec?: boolean } | null; mineral?: string }
+
+/** The block a dig at (x, y, zIn) reaches (first solid block at or below zIn) and whether it can be dug now:
+ * hits needed and tool, or `msg` why not. No side effects — the client uses it for the mining highlight. */
+export function digTarget(s: Pick<GameState, 'diffs' | 'tools' | 'inv'>, gen: WorldGen, xIn: number, y: number, zIn: number): DigTarget {
+  const x = gen.wrapX(xIn), st = s as GameState;
+  let z = zIn, b = blockAt(st, gen, x, y, z);
+  while (b === B.air && z < LAYERS.bedrock) b = blockAt(st, gen, x, y, ++z);
+  const def = BLOCKS[b], name = def.name;
+  if (def.liquid) return { z, name, msg: `Can't dig ${name.toLowerCase()}` };
+  if (def.unbuildable) return { z, name, msg: `${name} is too hard` };
+  if (z > 0 && BLOCKS[blockAt(st, gen, x, y, z - 1)].liquid) return { z, name, msg: 'Under water — needs an offshore rig' };
+  if (!exposed(st, gen, x, y, z)) return { z, name, msg: 'Dig down from above or beside it first' };
   const mineral = def.mineral ? MINERAL.get(def.mineral) : undefined;
   const rule: BlockRule = mineral ? { tool: 'pickaxe', hits: 3 + mineral.hardness, hardness: mineral.hardness, drop: () => [] } : RULES[def.key] ?? rock(3, 0);
   const tool = bestTool(s, rule.tool);
-  let need: number;
   if (rule.tool === 'pickaxe') {
-    if (!tool) return { ok: false, msg: `Need a pickaxe for ${def.name}` };
+    if (!tool) return { z, name, msg: `Need a pickaxe for ${name}` };
     // Hand-pick reach: a tier-T pick mines hardness ≤ T+1 (CONTENT §11c).
-    if (rule.hardness > tool.level + 1) return { ok: false, msg: `${def.name} needs a better pickaxe (hardness ${rule.hardness})` };
-    need = Math.ceil(rule.hits / tspeed(tool));
-  } else need = tool ? Math.ceil(rule.hits / tspeed(tool)) : rule.hits * HAND_SOIL;
+    if (rule.hardness > tool.level + 1) return { z, name, msg: `${name} needs a better pickaxe (hardness ${rule.hardness})` };
+    return { z, name, tool, need: Math.ceil(rule.hits / tspeed(tool)), mineral: mineral?.id };
+  }
+  return { z, name, tool, need: tool ? Math.ceil(rule.hits / tspeed(tool)) : rule.hits * HAND_SOIL };
+}
 
-  const key = `${x},${y},${z}`;
-  const p = hit(s, key, need);
-  if (p) return { ...p, target: def.name };
-
+/** One hit on the block at exactly (x, y, z), progress kept in `h`. Breaks it after `need` hits. */
+export function digBlock(s: GameState, gen: WorldGen, xIn: number, y: number, z: number, h: { dig?: { key: string; hits: number } }, t = digTarget(s, gen, xIn, y, z)): ActResult {
+  const x = gen.wrapX(xIn);
+  if (t.msg || t.z !== z) return { ok: false, target: t.name, msg: t.msg ?? 'Nothing to dig' };
+  const key = `${x},${y},${z}`, def = BLOCKS[blockAt(s, gen, x, y, z)];
+  const p = hit(h, key, t.need!);
+  if (p) return { ...p, target: t.name };
+  const mineral = t.mineral ? MINERAL.get(t.mineral) : undefined;
   let drops: Stack[], veins: Record<string, number> | undefined, found: string | undefined;
   if (mineral) {
     const hit = gen.ore(x, y, z);
     const n = hit?.richness ?? 1;
-    if (hit && s.diffs[`${x},${y},${z}`] === undefined) { veins = know(s, hit.vein.id, KNOW.exposed); if (veins) found = hit.vein.def.name; }
+    if (hit && s.diffs[key] === undefined) { veins = know(s, hit.vein.id, KNOW.exposed); if (veins) found = hit.vein.def.name; }
     drops = [{ id: `ore:${mineral.id}`, n }];
     if (mineral.handDrop) drops.push(...chance(s, HAND_DROP, mineral.handDrop));
-  } else drops = rule.drop(s);
+  } else drops = (RULES[def.key] ?? rock(3, 0)).drop(s);
   s.diffs[key] = B.air;
   const changes: Record<string, number> = { [key]: B.air };
   // Felling the surface takes its tree with it.
   if (z === 0 && gen.tree(x, y) && s.diffs[`${x},${y},t`] === undefined) { s.diffs[`${x},${y},t`] = 0; changes[`${x},${y},t`] = 0; }
-  const broke = tool ? wear(s, tool.i) : undefined;
-  return collect(s, drops, { ok: true, target: def.name, msg: [found && `Exposed: ${found}`, broke].filter(Boolean).join(' · ') || undefined, changes, veins });
+  const broke = t.tool ? wear(s, t.tool.i) : undefined;
+  return collect(s, drops, { ok: true, target: t.name, msg: [found && `Exposed: ${found}`, broke].filter(Boolean).join(' · ') || undefined, changes, veins });
 }
 
 /** Apply a command, recording tutorial action flags on success (data/quests). */
@@ -374,6 +411,8 @@ function run(s: GameState, gen: WorldGen, c: Cmd): ActResult {
     case 'craft': return craft(s, c.recipe, c.n);
     case 'cqueue': return enqueue(s, c.recipe, c.n);
     case 'cqcancel': return cancel(s, c.i);
+    case 'areadig': return areaDig(s, gen, c.x0, c.y0, c.x1, c.y1, c.z, c.n);
+    case 'digcancel': return cancelDig(s);
     case 'place': return c.id.startsWith('struct:') ? place(s, gen, c.id, c.x, c.y, c.f, c.r, c.ch) : plant(s, gen, c.id, c.x, c.y, c.f);
     case 'harvest': return harvest(s, gen, c.x, c.y, c.f);
     case 'conduit': {

@@ -4,6 +4,7 @@ import { worldGen } from '../world/gen';
 import type { Blueprint } from './blueprints';
 import type { Mach } from './machines';
 import type { CraftJob } from './craft';
+import type { DigJob } from './dig';
 
 export const STATE_VERSION = 15;
 export const INV_SIZE = 27;
@@ -56,6 +57,8 @@ export interface GameState {
   tools: (Slot | null)[];
   /** Block currently being dug (hits so far). */
   dig?: { key: string; hits: number };
+  /** Area dig job (sim/dig), optional so older saves load unchanged. */
+  dj?: DigJob;
   /** Structures by `x,y,b` (b = block level, storey ⌊b/3⌋; 0 = ground). */
   ents: Record<string, Ent>;
   /** Base build parts by `x,y,f,p` → variant. */
