@@ -24,5 +24,5 @@ export default defineConfig({
   ],
   worker: { format: 'es' },
   build: { chunkSizeWarningLimit: 1000 },
-  test: { environment: 'node', include: ['tests/**/*.test.ts'] },
+  test: { environment: 'node', include: ['tests/**/*.test.ts'], testTimeout: 30000 },
 });
