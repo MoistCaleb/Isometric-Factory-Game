@@ -78,7 +78,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
   const [buildId, setBuildId] = useState<string | null>(null);
   const [rot, setRot] = useState(0);
   const [baseKind, setBaseKind] = useState<BaseKind>('floor');
-  const [mineTool, setMineTool] = useState<'dig' | 'area' | 'prospect'>('dig');
+  const [mineTool, setMineTool] = useState<'dig' | 'area' | 'gather' | 'prospect'>('dig');
   /** Area dig: first corner, depth in layers. */
   const [digAnchor, setDigAnchor] = useState<{ x: number; y: number } | null>(null);
   const [digDepth, setDigDepth] = useState(1);
@@ -192,7 +192,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
     renderer.ghost = act === 'build' && buildId ? (isPlantItem(buildId) ? null : { kind: 'struct', id: buildId.replace('struct:', ''), r: rot })
       : act === 'base' ? { kind: 'base', part: baseKind } : act === 'demolish' ? { kind: 'demolish' }
       : act === 'blueprint' && bpTool === 'copy' && bpAnchor ? { kind: 'area', ax: bpAnchor.x, ay: bpAnchor.y }
-      : act === 'mine' && mineTool === 'area' && digAnchor ? { kind: 'area', ax: digAnchor.x, ay: digAnchor.y }
+      : act === 'mine' && (mineTool === 'area' || mineTool === 'gather') && digAnchor ? { kind: 'area', ax: digAnchor.x, ay: digAnchor.y }
       : act === 'blueprint' && typeof bpTool === 'number' && game.sim.bps[bpTool] ? bpGhost(game.sim.bps[bpTool], rot) : null;
     renderer.holdDig = act === 'mine' && mineTool === 'dig';
     renderer.mineLook = (x, y, z) => mineLook({ diffs: renderer.diffMap, ents: renderer.entities, base: renderer.baseMap, inv: game.sim.inv, tools: game.sim.tools }, renderer.world!, x, y, z);
@@ -216,10 +216,10 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       }
       if (act === 'mine' && mineTool === 'prospect') return game.sim.cmd({ k: 'prospect', x, y });
       if (act === 'mine' && level > 0) return say('Mining works at the surface and below');
-      if (act === 'mine' && mineTool === 'area') {
+      if (act === 'mine' && (mineTool === 'area' || mineTool === 'gather')) {
         if (!digAnchor) return setDigAnchor({ x, y });
         setDigAnchor(null);
-        return game.sim.cmd({ k: 'areadig', x0: digAnchor.x, y0: digAnchor.y, x1: x, y1: y, z: -level, n: digDepth });
+        return game.sim.cmd({ k: 'areadig', x0: digAnchor.x, y0: digAnchor.y, x1: x, y1: y, z: -level, n: digDepth, g: mineTool === 'gather' });
       }
       if (act === 'mine') { lastMine = { x, y }; return game.sim.cmd({ k: 'mine', x, y, z: -level }); }
       if (level < 0) return say('Build at the surface or above');
@@ -395,7 +395,8 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       {iso && !menu && !book && !bag && !qbook && act === 'mine' && (
         <div class="buildbar">
           <button class={mineTool === 'dig' ? 'on' : ''} onClick={() => { setMineTool('dig'); setDigAnchor(null); }} title="Dig (tap or hold to mine; picks up ore samples)">⛏ <span class="lbl">dig</span></button>
-          <button class={mineTool === 'area' ? 'on' : ''} onClick={() => setMineTool('area')} title={`Area dig: tap two corners (up to ${AREA_MAX}×${AREA_MAX}); dug layer by layer at hand speed`}>⬚ <span class="lbl">area</span></button>
+          <button class={mineTool === 'area' ? 'on' : ''} onClick={() => { setMineTool('area'); setDigAnchor(null); }} title={`Area dig: tap two corners (up to ${AREA_MAX}×${AREA_MAX}); dug layer by layer at hand speed`}>⬚ <span class="lbl">area</span></button>
+          <button class={mineTool === 'gather' ? 'on' : ''} onClick={() => { setMineTool('gather'); setDigAnchor(null); }} title={`Area gather: tap two corners (up to ${AREA_MAX}×${AREA_MAX}); fells trees (axe) or snaps twigs, taps rubber trees, picks plants and samples — the ground is left alone`}>🌿 <span class="lbl">gather</span></button>
           {mineTool === 'area' && <>
             <button onClick={() => setDigDepth((d) => Math.max(1, d - 1))} disabled={digDepth <= 1} title="Fewer layers">−</button>
             <span title="Layers deep">{digDepth}↓</span>
@@ -403,7 +404,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
           </>}
           <button class={mineTool === 'prospect' ? 'on' : ''} disabled={!inv.tools.some((t) => t?.id.startsWith('tool:prospector') || t?.id.startsWith('tool:scanner'))}
             onClick={() => { setMineTool('prospect'); setDigAnchor(null); }} title="Prospect (P) — needs a prospector's hammer or a handheld scanner">🔍 <span class="lbl">prospect</span></button>
-          <span class="dim">{mineTool === 'prospect' ? (inv.tools.some((t) => t?.id.startsWith('tool:scanner')) ? 'Tap to scan veins within 32 tiles, to layer 16 (4 kJ; else the hammer)' : 'Tap to survey veins within 24 tiles, to layer 8') : mineTool === 'area' ? (stats.dj ? 'An area is being dug — tap ⛏ by the hotbar to cancel' : digAnchor ? 'Tap the opposite corner' : 'Tap the first corner') : 'Tap or hold to dig · coloured rocks are ore samples'}</span>
+          <span class="dim">{mineTool === 'prospect' ? (inv.tools.some((t) => t?.id.startsWith('tool:scanner')) ? 'Tap to scan veins within 32 tiles, to layer 16 (4 kJ; else the hammer)' : 'Tap to survey veins within 24 tiles, to layer 8') : mineTool === 'area' || mineTool === 'gather' ? (stats.dj ? 'An area job is running — tap it by the hotbar to cancel' : digAnchor ? 'Tap the opposite corner' : 'Tap the first corner') : 'Tap or hold to dig · coloured rocks are ore samples'}</span>
         </div>
       )}
       {iso && !menu && !book && !bag && !qbook && act === 'blueprint' && (

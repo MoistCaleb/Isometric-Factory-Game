@@ -38,7 +38,7 @@ export type Cmd =
   | { k: 'cqueue'; recipe: string; n: number }
   | { k: 'cqcancel'; i: number }
   /** Area dig (sim/dig): rectangle from layer z down n layers / cancel it. */
-  | { k: 'areadig'; x0: number; y0: number; x1: number; y1: number; z: number; n: number }
+  | { k: 'areadig'; x0: number; y0: number; x1: number; y1: number; z: number; n: number; g?: boolean }
   | { k: 'digcancel' }
   | { k: 'place'; id: string; x: number; y: number; f: number; r: number; ch?: number }
   /** Pipe/cable block: set channel and/or cut sides (bitmask E W S N up down). */
@@ -250,25 +250,27 @@ function collect(s: GameState, drops: Stack[], res: ActResult): ActResult {
 
 const TREE_LOGS: Record<number, number> = { [Tree.Broadleaf]: 3, [Tree.Conifer]: 3, [Tree.Jungle]: 4, [Tree.Cactus]: 0 };
 
-function chop(s: GameState, x: number, y: number, tree: Tree): ActResult {
+/** `h` holds hit progress; `clear` = area dig clearing the tile: fell with an axe only (no tapping, no twigs). */
+function chop(s: GameState, x: number, y: number, tree: Tree, h: { dig?: { key: string; hits: number } } = s, clear = false): ActResult {
   const key = `${x},${y},t`, target = tree === Tree.Cactus ? 'Cactus' : 'Tree';
   // Rubber trees (jungle, some swamp): a treetap in the tool slots taps them for resin and leaves them standing (P3c).
-  const tap = tree === Tree.Jungle ? bestTool(s, 'treetap') : null;
+  const tap = tree === Tree.Jungle && !clear ? bestTool(s, 'treetap') : null;
   const dead = blighted(s, x, y); // P5e: withered by pollution — no resin
   if (tap && dead) return { ok: false, target: 'Withered rubber tree', msg: 'Withered by pollution — no resin until the air clears' };
   if (tap) {
-    const p = hit(s, `${x},${y},r`, 3);
+    const p = hit(h, `${x},${y},r`, 3);
     if (p) return { ...p, target: 'Rubber tree' };
     s.flags.tap = (s.flags.tap ?? 0) + 1;
     return collect(s, [{ id: 'sticky_resin', n: 1 }, ...chance(s, 0.5, 'sticky_resin')], { ok: true, target: 'Rubber tree', msg: wear(s, tap.i) });
   }
   const axe = bestTool(s, 'axe');
+  if (!axe && clear) return { ok: false, target, msg: 'Tree — needs an axe' };
   if (!axe) {
     // Bare hands: snap twigs, strip fibre. Slow and random.
     const drops = [...chance(s, 0.4, 'stick:wood'), ...chance(s, 0.15, 'fiber')];
     return collect(s, drops, { ok: true, target, msg: drops.length ? undefined : 'Nothing — an axe fells trees' });
   }
-  const p = hit(s, key, Math.ceil(5 / tspeed(axe)));
+  const p = hit(h, key, Math.ceil(5 / tspeed(axe)));
   if (p) return { ...p, target };
   const broke = wear(s, axe.i);
   s.diffs[key] = 0;
@@ -287,12 +289,12 @@ function pickPlant(s: GameState, gen: WorldGen, x: number, y: number): ActResult
 }
 
 /** A grown planted tree (P5h): felled like a wild one, needs an axe. */
-function chopPlanted(s: GameState, x: number, y: number): ActResult {
+function chopPlanted(s: GameState, x: number, y: number, h: { dig?: { key: string; hits: number } } = s): ActResult {
   const key = `${x},${y},0`, e = s.ents[key];
   if ((e.g ?? 0) < 1) return { ok: false, target: 'Sapling', msg: `Still growing (${Math.floor((e.g ?? 0) * 100)} %)` };
   const axe = bestTool(s, 'axe');
   if (!axe) return { ok: false, target: 'Tree', msg: 'Needs an axe' };
-  const p = hit(s, `${key},pt`, Math.ceil(5 / tspeed(axe)));
+  const p = hit(h, `${key},pt`, Math.ceil(5 / tspeed(axe)));
   if (p) return { ...p, target: 'Tree' };
   const broke = wear(s, axe.i), r = reap(s, key)!;
   s.flags.chop = (s.flags.chop ?? 0) + 1;
@@ -303,16 +305,23 @@ function chopPlanted(s: GameState, x: number, y: number): ActResult {
 export function mine(s: GameState, gen: WorldGen, xIn: number, y: number, zIn: number): ActResult {
   const x = gen.wrapX(xIn);
   if (!gen.inBounds(y)) return { ok: false };
-  if (zIn === 0) { const smp = pickSample(s, gen, x, y); if (smp) return smp; }
-  if (zIn === 0 && s.ents[`${x},${y},0`]?.s === 'tree') return chopPlanted(s, x, y);
+  if (zIn === 0) { const g = gather(s, gen, x, y); if (g) return g; }
   if (zIn === 0 && builtOn(s, x, y)) return { ok: false, msg: 'Something is built here — demolish it first' };
-  if (zIn === 0) { const wild = pickPlant(s, gen, x, y); if (wild) return wild; }
-  if (zIn === 0 && s.diffs[`${x},${y},t`] === undefined) {
-    const tree = gen.tree(x, y);
-    if (tree && blockAt(s, gen, x, y, 0) !== B.air) return chop(s, x, y, tree);
-  }
   const t = digTarget(s, gen, x, y, zIn);
   return t.msg ? { ok: false, target: t.name, msg: t.msg } : digBlock(s, gen, x, y, t.z, s, t);
+}
+
+/** What a tap on a surface tile picks or chops before any digging: ore sample, planted tree, wild plant, tree.
+ * null = nothing there. `h` holds hit progress; `clear` = area dig (trees need an axe; no tapping or twigs). */
+export function gather(s: GameState, gen: WorldGen, xIn: number, y: number, h: { dig?: { key: string; hits: number } } = s, clear = false): ActResult | null {
+  const x = gen.wrapX(xIn);
+  const smp = pickSample(s, gen, x, y); if (smp) return smp;
+  if (s.ents[`${x},${y},0`]?.s === 'tree') return chopPlanted(s, x, y, h);
+  if (builtOn(s, x, y)) return null;
+  const wild = pickPlant(s, gen, x, y); if (wild) return wild;
+  if (s.diffs[`${x},${y},t`] !== undefined) return null;
+  const tree = gen.tree(x, y);
+  return tree && blockAt(s, gen, x, y, 0) !== B.air ? chop(s, x, y, tree, h, clear) : null;
 }
 
 /** What a mining tap at (x, y, zIn) would do, for the client highlight (no side effects). z = layer of the target,
@@ -411,7 +420,7 @@ function run(s: GameState, gen: WorldGen, c: Cmd): ActResult {
     case 'craft': return craft(s, c.recipe, c.n);
     case 'cqueue': return enqueue(s, c.recipe, c.n);
     case 'cqcancel': return cancel(s, c.i);
-    case 'areadig': return areaDig(s, gen, c.x0, c.y0, c.x1, c.y1, c.z, c.n);
+    case 'areadig': return areaDig(s, gen, c.x0, c.y0, c.x1, c.y1, c.z, c.n, c.g);
     case 'digcancel': return cancelDig(s);
     case 'place': return c.id.startsWith('struct:') ? place(s, gen, c.id, c.x, c.y, c.f, c.r, c.ch) : plant(s, gen, c.id, c.x, c.y, c.f);
     case 'harvest': return harvest(s, gen, c.x, c.y, c.f);

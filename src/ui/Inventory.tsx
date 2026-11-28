@@ -104,8 +104,8 @@ export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpe
       {(cq.length > 0 || dj) && (
         <div class="cqbar">
           {dj && (() => { const [d, n] = digDone(dj); return (
-            <div class="cq" title={`Area dig ${dj.w}×${dj.h}, layer ${dj.z} of ${dj.z0}–${dj.z1} · ${dj.n} dug · tap to cancel`}>
-              <button class="slot digjob" onClick={onDigCancel}>⛏<span class="n">{n - d}</span></button>
+            <div class="cq" title={dj.g ? `Area gather ${dj.w}×${dj.h} · ${dj.n} picked · tap to cancel` : `Area dig ${dj.w}×${dj.h}, layer ${dj.z} of ${dj.z0}–${dj.z1} · ${dj.n} dug · tap to cancel`}>
+              <button class="slot digjob" onClick={onDigCancel}>{dj.g ? '🌿' : '⛏'}<span class="n">{n - d}</span></button>
               <span class="cqp" style={{ width: `${(100 * d) / n}%` }} />
             </div>
           ); })()}

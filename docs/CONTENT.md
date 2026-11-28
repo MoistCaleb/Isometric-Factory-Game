@@ -548,7 +548,7 @@ Harvest: 1 produce (2 for wild crops), 25 % a seed. Produce → dust in the mace
 
 Tier chapters below are the main path. Topic chapters (DESIGN §8): **⚡ Power** — s_solar, s_hp_boiler, s_large_boiler; LV generators l_turbine / l_combustion / l_solar / l_wind / l_water_turbine (any one unlocks LV **Live Wire**), grid l_fuse / l_breaker / l_transformer / l_battery / l_battery_buffer · **⛏ Mining** — s_thumper, s_excavator, l_etools, l_scanner, l_scanner_block, l_mining_rig · **⚗ Chemistry** — l_cells … l_acid, l_hazards · **🌱 Farming** (P5h) — f_sapling (plant), f_tree (harvest a planted tree), f_seeds (pick a wild plant), f_planter (planter + sticks + seed), f_cross (breed a new species), f_compost, f_resource (ironleaf on an iron block), f_harvester (LV), f_lv_crops (any LV crop), f_manager (MV), f_gold (goldenrod) · **🔧 Logistics** — s_items, s_barrel, s_pump · **🚀 Space Race** — later.
 1. **Primitive** (implemented, `src/data/quests.ts`, 34 quests). Tutorial branch first: overseer (pan/zoom) → loot crates, camera (rotate, levels), maps, time/pause/saves; then hands (gather, pockets, recipe book), then:
-   - gather flint/sticks/fiber (dig a block + dig an area: ⬚ area dig)
+   - gather flint/sticks/fiber (dig a block + dig or gather an area: ⬚ area dig / 🌿 area gather)
    - flint tools
    - craft queue + chain crafting (recipe book quest)
    - clay & pit kiln

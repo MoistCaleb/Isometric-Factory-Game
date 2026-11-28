@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { planet } from '../src/data/planets';
 import { count, digTarget, give, mineLook } from '../src/sim/player';
-import { areaDig, cancelDig, HIT_TICKS } from '../src/sim/dig';
+import { areaDig, cancelDig, HIT_TICKS, REPEATS } from '../src/sim/dig';
 import { step } from '../src/sim/step';
 import { newGame } from '../src/sim/state';
 import { B } from '../src/world/blocks';
-import { Water, worldGen } from '../src/world/gen';
+import { Tree, Water, worldGen } from '../src/world/gen';
 
 const s0 = newGame(7);
 const gen = worldGen(7, planet('earth'));
@@ -61,5 +61,51 @@ describe('area dig', () => {
     for (let i = 0; i < 4000 && s.dj; i++) step(s, gen);
     expect(s.dj).toBeUndefined();
     expect(s.diffs[`${p.x},${p.y},1`]).toBe(B.air);
+  });
+});
+
+describe('area gather', () => {
+  /** Nearest wild broadleaf/conifer tree on dry land. */
+  function tree() {
+    for (let r = 0; r < 300; r++) for (let dx = -r; dx <= r; dx++) {
+      const x = gen.wrapX(s0.spawn.x + dx), y = s0.spawn.y + r, t = gen.tree(x, y);
+      if ((t === Tree.Broadleaf || t === Tree.Conifer) && !gen.surface(x, y).water) return { x, y };
+    }
+    throw new Error('no tree');
+  }
+  const run = (s: ReturnType<typeof structuredClone<typeof s0>>) => { for (let i = 0; i < 2000 && s.dj; i++) step(s, gen); };
+  it('fells trees with an axe and leaves the ground', () => {
+    const s = structuredClone(s0), t = tree();
+    give(s, 'tool:axe:flint', 1);
+    expect(areaDig(s, gen, t.x, t.y, t.x, t.y, 5, 4, true).ok).toBe(true);
+    expect(s.dj).toMatchObject({ z0: 0, z1: 0, g: 1 });
+    run(s);
+    expect(s.diffs[`${t.x},${t.y},t`]).toBe(0);
+    expect(s.diffs[`${t.x},${t.y},0`]).toBeUndefined();
+    expect(count(s, 'log:wood')).toBe(3);
+    expect(s.flags.area).toBe(1);
+  });
+  it('bare hands snap twigs a few times and move on', () => {
+    const s = structuredClone(s0), t = tree();
+    areaDig(s, gen, t.x, t.y, t.x, t.y, 0, 1, true);
+    let events = 0;
+    for (let i = 0; i < 2000 && s.dj; i++) { step(s, gen); events++; }
+    expect(s.dj).toBeUndefined();
+    expect(s.diffs[`${t.x},${t.y},t`]).toBeUndefined();
+    expect(events).toBe((REPEATS + 1) * HIT_TICKS); // 3 snaps, then the finishing pass
+  });
+  it('area dig fells a tree with an axe, skips it without one', () => {
+    const t = tree();
+    const s = structuredClone(s0);
+    areaDig(s, gen, t.x, t.y, t.x, t.y, 0, 1);
+    run(s);
+    expect(s.diffs[`${t.x},${t.y},t`]).toBeUndefined();
+    expect(s.diffs[`${t.x},${t.y},0`]).toBeUndefined();
+    const s2 = structuredClone(s0);
+    give(s2, 'tool:axe:flint', 1);
+    areaDig(s2, gen, t.x, t.y, t.x, t.y, 0, 1);
+    run(s2);
+    expect(s2.diffs[`${t.x},${t.y},t`]).toBe(0);
+    expect(count(s2, 'log:wood')).toBe(3);
   });
 });
