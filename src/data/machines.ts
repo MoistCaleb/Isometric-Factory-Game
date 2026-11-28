@@ -54,7 +54,7 @@ export const LIQUID_FUELS: Record<string, number> = { creosote: 8, wood_tar: 6, 
 
 type Row = [id: string, name: string, tier: TierId, maxHeatK?: number, x?: Partial<MachineDef>];
 const ROWS: Row[] = [
-  ['hand', 'Crafting Station', 'P'],
+  ['hand', 'Hand', 'P'],
   ['pit_kiln', 'Pit Kiln', 'P', 1100, { run: 'fuel', heatK: 900, smoke: 1 }],
   ['clay_furnace', 'Clay Furnace', 'P', 1400, { run: 'fuel', heatK: 900, smoke: 1 }],
   ['crucible', 'Crucible + Molds', 'P', 1400, { run: 'fuel', heatK: 600, tank: 144 * 8, smoke: 1 }],
