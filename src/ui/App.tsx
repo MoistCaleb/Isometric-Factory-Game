@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { registry } from '../content/registry';
 import type { Game } from '../game';
 import { LEVEL_MAX, LEVEL_MIN, type Act, type Renderer, type View } from '../render/renderer';
@@ -22,20 +22,30 @@ import { Machine } from './Machine';
 import { Veins } from './Veins';
 import { claimable, Quests } from './Quests';
 import { QUEST, type UI_FLAGS } from '../data/quests';
-import { QDONE } from '../sim/quests';
+import { builtCounts, QDONE, unlocked } from '../sim/quests';
+import { findTarget, nextTask, Tracker, trackedQuest } from './Tracker';
 import { rotateBp } from '../sim/blueprints';
 import { BlueprintBar, type BpTool } from './Blueprints';
 import { Planner } from './Planner';
 import { Stats } from './Stats';
 
-const ACTS: [Act, string, string, boolean][] = [
-  ['view', '👁', 'View (V)', true],
-  ['build', '🏭', 'Machine Build (B)', true],
-  ['base', '🧱', 'Base Build (N)', true],
-  ['demolish', '💥', 'Demolition (Z)', true],
-  ['mine', '⛏', 'Mining (X)', true],
-  ['blueprint', '📋', 'Blueprints (Y)', true],
+/** Modes: act, icon, short label, title, quest that reveals the button (DESIGN §8: buttons appear as quests need them). */
+const ACTS: [Act, string, string, string, string | null][] = [
+  ['mine', '⛏', 'Mine', 'Mining (X)', null],
+  ['view', '👁', 'View', 'View (V) — tap machines to open them', 'pit_kiln'],
+  ['build', '🏭', 'Build', 'Machine Build (B)', 'pit_kiln'],
+  ['base', '🧱', 'Base', 'Base Build (N)', 'base_build'],
+  ['demolish', '💥', 'Demolish', 'Demolition (Z)', 'demolish'],
+  ['blueprint', '📋', 'Copy', 'Blueprints (Y)', 'm_blueprint'],
 ];
+/** Top-bar / hotbar buttons → quest that reveals them. */
+const GATES = { cam: 'camera', maps: 'maps', veins: 'samples', overlays: 'samples', planner: 'm_planner', stats: 'm_stats', alerts: 'fire', bag: 'crates', book: 'recipes', zbar: 'camera' } as const;
+type Gate = keyof typeof GATES | Act;
+const GATE_NAME: Partial<Record<Gate, string>> = { cam: '⟲ ⟳ rotate', maps: '🗺 Map / 🌐 Globe', veins: '◎ Veins', overlays: '🎛 Overlays', planner: '📐 Planner', stats: '📈 Stats',
+  alerts: '⚠ Alerts', bag: '🎒 Bag', book: '📖 Recipes', zbar: 'level bar', view: '👁 View', build: '🏭 Build', base: '🧱 Base', demolish: '💥 Demolish', blueprint: '📋 Blueprints' };
+let prevGates: Record<string, boolean> | null = null;
+const ls = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } } };
+interface Floater { id: number; x: number; y: number; text: string }
 
 interface Feed { id: number; text: string; err?: boolean }
 let feedId = 0;
@@ -99,6 +109,13 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
   /** Planner (item to start from, '' = empty) · statistics panel (P5f). */
   const [planner, setPlanner] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [pinned, setPinned] = useState<string | null>(() => ls.get('track'));
+  const [tmin, setTmin] = useState(() => ls.get('track:min') === '1');
+  const [allUi, setAllUi] = useState(() => ls.get('ui:all') === '1');
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [floats, setFloats] = useState<Floater[]>([]);
+  const [bump, setBump] = useState(0);
+  const [qStart, setQStart] = useState<string | null>(null);
   const openMach = (k: string | null) => {
     setMachKey(k); setMachView(null); game.sim.watch(k); renderer.setSelected(k);
     if (k) { setJournal(false); setBook(false); setBag(false); setMenu(false); setPlanner(null); setStatsOpen(false); } else renderer.setGhosts({});
@@ -130,7 +147,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       }
       for (const k of badSince.keys()) if (!st.ms?.[k]) badSince.delete(k);
       setAlerts(list);
-      if (st.q && lastQ) for (const [id, v] of Object.entries(st.q)) if (v === QDONE && !lastQ[id]) push(`Quest complete: ${QUEST.get(id)?.title ?? id} — claim it in the quest book (L)`);
+      if (st.q && lastQ) for (const [id, v] of Object.entries(st.q)) if (v === QDONE && !lastQ[id]) push(`✔ Quest complete: ${QUEST.get(id)?.title ?? id} 🎁`);
       if (st.q) lastQ = st.q;
       if (lastPaused === false && st.paused) flag('pause');
       lastPaused = st.paused;
@@ -153,7 +170,18 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
         renderer.digProg = r.progress && lastMine ? { ...lastMine, f: r.progress[0] / r.progress[1] } : null;
       }
       const reg = registry();
-      for (const g of r.gained ?? []) push(`+${g.n} ${reg.item(g.id)?.name ?? g.id}`);
+      // Pickups float up from the tile they came from and bump the bag button.
+      const from = !r.sim ? lastMine : r.changes ? Object.keys(r.changes)[0]?.split(',').map(Number) : null;
+      const at = from ? renderer.screenAt(Array.isArray(from) ? from[0] : from.x, Array.isArray(from) ? from[1] : from.y) : null;
+      if (r.gained?.length) {
+        setBump((b) => b + 1);
+        if (at) {
+          const fl = r.gained.slice(0, 4).map((g, i) => ({ id: feedId++, x: at[0], y: at[1] - i * 18, text: `+${g.n} ${reg.item(g.id)?.name ?? g.id}` }));
+          setFloats((l) => [...l.slice(-12), ...fl]);
+          setTimeout(() => setFloats((l) => l.filter((f) => !fl.includes(f))), 1200);
+        }
+      }
+      for (const g of at ? [] : r.gained ?? []) push(`+${g.n} ${reg.item(g.id)?.name ?? g.id}`);
       if (r.msg) push(r.msg, !r.ok);
       if (r.sim && !r.ok && r.msg) {
         const key = Object.keys(r.ents ?? {})[0];
@@ -298,6 +326,35 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
   };
   const iso = view.mode === 'iso';
 
+  // Buttons appear as quests need them; a freshly revealed one pulses until used.
+  const qs = stats.q ?? {};
+  const opened = (id: string | null) => allUi || !!game.showcase || !id || !!qs[id] || (QUEST.has(id) && unlocked(QUEST.get(id)!, qs));
+  const gate = (g: Gate) => (g in GATES ? opened(GATES[g as keyof typeof GATES]) : opened(ACTS.find((a) => a[0] === g)?.[4] ?? null));
+  const nw = (g: Gate) => (fresh.has(g) ? ' new' : '');
+  const used = (g: Gate) => fresh.has(g) && setFresh((f) => { const n = new Set(f); n.delete(g); return n; });
+  useEffect(() => {
+    if (!stats.q) return;
+    const now = Object.fromEntries([...Object.keys(GATES), ...ACTS.map((a) => a[0])].map((g) => [g, gate(g as Gate)]));
+    const added = prevGates ? Object.keys(now).filter((g) => now[g] && !prevGates![g]) : [];
+    prevGates = now;
+    if (!added.length || allUi) return;
+    setFresh((f) => new Set([...f, ...added]));
+    push(`New: ${[...new Set(added.map((g) => GATE_NAME[g as Gate]))].join(', ')}`);
+  }, [stats.q, allUi]);
+
+  // Quest tracker + its world beacon.
+  const built = useMemo(() => builtCounts(renderer.entities), [stats.q, inv]);
+  const tr = trackedQuest(qs, pinned);
+  const nt = tr && !tr.done ? nextTask(tr.quest, { ...inv, flags: stats.fl ?? {} }, built) : undefined;
+  const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
+  const tgtKey = nt?.at && iso && view.level === 0 ? `${nt.at},${Math.round(view.x / 6)},${Math.round(view.y / 6)}` : '';
+  useEffect(() => {
+    const t = tgtKey && renderer.world ? findTarget(renderer.world, renderer.diffMap, nt!.at!, view.x, view.y) : null;
+    setTarget(t); renderer.beacon = t;
+  }, [tgtKey, inv]);
+  const pin = (id: string) => { setPinned(id); ls.set('track', id); };
+  const showTracker = iso && !menu && !qbook && planner === null && !statsOpen && !journal;
+
   return (
     <>
       <div class="rotate">⟲ Rotate your device to landscape</div>
@@ -308,17 +365,19 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
         {iso && pollHere >= 5 && <span class={pollHere >= SMOG ? 'err' : pollHere >= HAZE ? 'warn' : 'dim'} title={`Pollution here (haze ${HAZE}, blight ${BLIGHT}: trees wither, smog ${SMOG}: machines −25 % speed, acid rain ${ACID}: exposed machines and bare wire corrode in rain)`}>☁ {Math.round(pollHere)}{pollHere >= ACID ? ' acid' : pollHere >= SMOG ? ' smog' : pollHere >= BLIGHT ? ' blight' : pollHere >= HAZE ? ' haze' : ''}</span>}
         <span class="dim tps">{stats.paused ? 'Paused' : `${stats.tps} TPS · ${stats.mspt.toFixed(2)} ms`}</span>
         <span class="grow" />
-        {iso && <button onClick={() => renderer.rotate(-1)} title="Q">⟲</button>}
-        {iso && <button onClick={() => renderer.rotate(1)} title="E">⟳</button>}
-        <button class={iso ? 'on' : ''} onClick={() => renderer.setMode('iso')} title="Local view">📍<span class="lbl"> Local</span></button>
-        <button class={view.mode === 'map' ? 'on' : ''} onClick={() => renderer.setMode('map')} title="Map (M)">🗺<span class="lbl"> Map</span></button>
-        <button class={view.mode === 'globe' ? 'on' : ''} onClick={() => renderer.setMode('globe')} title="Globe (G)">🌐<span class="lbl"> Globe</span></button>
-        <button class={qbook ? 'on' : ''} onClick={() => { setQbook(!qbook); setMenu(false); }} title="Quest book (L)">📜<span class="lbl"> Quests</span>{claimable(stats.q) > 0 && <span class="badge">{claimable(stats.q)}</span>}</button>
-        <button class={`wide ${journal ? 'on' : ''}`} onClick={() => { setJournal(!journal); setMenu(false); }} title="Veins (J) · overlay O">◎<span class="lbl"> Veins</span></button>
-        <button class={`wide ${planner !== null ? 'on' : ''}`} onClick={() => openPanel('planner', planner === null)} title="Planner / ratio calculator">📐</button>
-        <button class={`wide ${statsOpen ? 'on' : ''}`} onClick={() => openPanel('stats', !statsOpen)} title="Statistics">📈</button>
-        <span class="popwrap">
-          <button class={ovOpen ? 'on' : ''} onClick={() => { setOvOpen(!ovOpen); setAlertsOpen(false); }} title="Overlays: veins O · pipes H · pollution K · power T">🎛<span class="lbl"> Overlays</span></button>
+        {iso && gate('cam') && <button class={nw('cam')} onClick={() => { used('cam'); renderer.rotate(-1); }} title="Q">⟲</button>}
+        {iso && gate('cam') && <button class={nw('cam')} onClick={() => { used('cam'); renderer.rotate(1); }} title="E">⟳</button>}
+        {(gate('maps') || !iso) && <>
+          <button class={iso ? 'on' : ''} onClick={() => renderer.setMode('iso')} title="Local view">📍<span class="lbl"> Local</span></button>
+          <button class={(view.mode === 'map' ? 'on' : '') + nw('maps')} onClick={() => { used('maps'); renderer.setMode('map'); }} title="Map (M)">🗺<span class="lbl"> Map</span></button>
+          <button class={(view.mode === 'globe' ? 'on' : '') + nw('maps')} onClick={() => { used('maps'); renderer.setMode('globe'); }} title="Globe (G)">🌐<span class="lbl"> Globe</span></button>
+        </>}
+        <button class={qbook ? 'on' : ''} onClick={() => { setQStart(null); setQbook(!qbook); setMenu(false); }} title="Quest book (L)">📜<span class="lbl"> Quests</span>{claimable(stats.q) > 0 && <span class="badge">{claimable(stats.q)}</span>}</button>
+        {gate('veins') && <button class={`wide ${journal ? 'on' : ''}${nw('veins')}`} onClick={() => { used('veins'); setJournal(!journal); setMenu(false); }} title="Veins (J) · overlay O">◎<span class="lbl"> Veins</span></button>}
+        {gate('planner') && <button class={`wide ${planner !== null ? 'on' : ''}${nw('planner')}`} onClick={() => { used('planner'); openPanel('planner', planner === null); }} title="Planner / ratio calculator">📐</button>}
+        {gate('stats') && <button class={`wide ${statsOpen ? 'on' : ''}${nw('stats')}`} onClick={() => { used('stats'); openPanel('stats', !statsOpen); }} title="Statistics">📈</button>}
+        {gate('overlays') && <span class="popwrap">
+          <button class={(ovOpen ? 'on' : '') + nw('overlays')} onClick={() => { used('overlays'); setOvOpen(!ovOpen); setAlertsOpen(false); }} title="Overlays: veins O · pipes H · pollution K · power T">🎛<span class="lbl"> Overlays</span></button>
           {ovOpen && (
             <div class="pop">
               <label><input type="checkbox" checked={view.veins} onChange={() => renderer.toggleVeins()} /> Veins (O)</label>
@@ -327,8 +386,8 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
               <label><input type="checkbox" checked={!!view.power} onChange={() => renderer.togglePower()} /> Power load (T)</label>
             </div>
           )}
-        </span>
-        <span class="popwrap">
+        </span>}
+        {(gate('alerts') || allAlerts.length > 0) && <span class="popwrap">
           <button class={alertsOpen ? 'on' : allAlerts.length ? 'alert' : ''} onClick={() => { setAlertsOpen(!alertsOpen); setOvOpen(false); }} title="Alerts">⚠{allAlerts.length > 0 && <span class="badge">{allAlerts.length}</span>}</button>
           {alertsOpen && (
             <div class="pop alerts">
@@ -338,7 +397,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
               {!allAlerts.length && <div class="dim">No alerts — machines that get stuck (no fuel, no water, no steam…) show up here.</div>}
             </div>
           )}
-        </span>
+        </span>}
         <button onClick={() => { setMenu(!menu); setBook(false); setJournal(false); setQbook(false); }} title="Esc">☰</button>
       </div>
       {menu && (
@@ -375,6 +434,10 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
           <div class="row">
             <button onClick={() => confirm('Start a new world? Current world is backed up first.') && game.newGame()}>New world</button>
           </div>
+          <h3>Interface</h3>
+          <div class="row">
+            <label><input type="checkbox" checked={allUi} onChange={() => { setAllUi(!allUi); ls.set('ui:all', allUi ? null : '1'); }} /> Show every button (else they appear as quests need them)</label>
+          </div>
           <h3>Debug</h3>
           <div class="row">
             <label><input type="checkbox" checked={view.xray} onChange={() => renderer.toggleXray()} /> X-ray ores (dev)</label>
@@ -387,8 +450,8 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       )}
       {iso && !menu && (
         <div class="modebar">
-          {ACTS.map(([a, icon, name, on]) => (
-            <button key={a} class={act === a ? 'on' : ''} disabled={!on} onClick={() => pickAct(a)} title={name}>{icon}</button>
+          {ACTS.filter(([a]) => gate(a)).map(([a, icon, lbl, name]) => (
+            <button key={a} class={(act === a ? 'on' : '') + nw(a)} onClick={() => { used(a); pickAct(a); }} title={name}>{icon}<span class="ml">{lbl}</span></button>
           ))}
         </div>
       )}
@@ -404,8 +467,11 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
           </>}
           <button class={mineTool === 'prospect' ? 'on' : ''} disabled={!inv.tools.some((t) => t?.id.startsWith('tool:prospector') || t?.id.startsWith('tool:scanner'))}
             onClick={() => { setMineTool('prospect'); setDigAnchor(null); }} title="Prospect (P) — needs a prospector's hammer or a handheld scanner">🔍 <span class="lbl">prospect</span></button>
-          <span class="dim">{mineTool === 'prospect' ? (inv.tools.some((t) => t?.id.startsWith('tool:scanner')) ? 'Tap to scan veins within 32 tiles, to layer 16 (4 kJ; else the hammer)' : 'Tap to survey veins within 24 tiles, to layer 8') : mineTool === 'area' || mineTool === 'gather' ? (stats.dj ? 'An area job is running — tap it by the hotbar to cancel' : digAnchor ? 'Tap the opposite corner' : 'Tap the first corner') : 'Tap or hold to dig · coloured rocks are ore samples'}</span>
+          <span class="dim">{mineTool === 'prospect' ? (inv.tools.some((t) => t?.id.startsWith('tool:scanner')) ? 'Tap to scan veins within 32 tiles, to layer 16 (4 kJ; else the hammer)' : 'Tap to survey veins within 24 tiles, to layer 8') : mineTool === 'area' || mineTool === 'gather' ? (stats.dj ? 'An area job is running — tap it by the hotbar to cancel' : digAnchor ? 'Tap the opposite corner' : 'Tap the first corner') : '⛏ Mining — tap or hold: trees give sticks, ground gives dirt and flint, coloured pebbles are ore samples'}</span>
         </div>
+      )}
+      {iso && !menu && !book && !bag && !qbook && act === 'view' && !machKey && !conKey && (
+        <div class="buildbar"><span>👁 <b>View</b></span><span class="dim">Tap a machine, pipe or planter to open it · ⛏ Mine to dig and gather</span></div>
       )}
       {iso && !menu && !book && !bag && !qbook && act === 'blueprint' && (
         <BlueprintBar bps={game.sim.bps} tool={bpTool} onTool={(t) => { setBpTool(t); setBpAnchor(null); }} anchor={!!bpAnchor} inv={inv.inv} rot={rot}
@@ -428,7 +494,7 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
       {conKey && !machKey && !book && !menu && !journal && !qbook && renderer.entities[conKey] && act === 'view' && (
         <Conduit k={conKey} ent={renderer.entities[conKey]} onCmd={(c) => game.sim.cmd(c)} onClose={() => setConKey(null)} />
       )}
-      {iso && !menu && !book && !journal && !qbook && planner === null && !statsOpen && !(machKey && renderer.entities[machKey]) && !(conKey && act === 'view' && renderer.entities[conKey]) && (
+      {iso && gate('zbar') && !menu && !book && !journal && !qbook && planner === null && !statsOpen && !(machKey && renderer.entities[machKey]) && !(conKey && act === 'view' && renderer.entities[conKey]) && (
         <div class="zbar">
           <span class="zlabel">{levelName(view.level)}</span>
           <button onClick={() => renderer.setLevel(view.level + 1)} title="] / PgUp">▲</button>
@@ -442,12 +508,18 @@ export function App({ game, renderer }: { game: Game; renderer: Renderer }) {
         onMove={(a, b) => game.sim.cmd({ k: 'move', a, b })} onTrash={(a) => game.sim.cmd({ k: 'trash', a })} onOpen={(id) => game.sim.cmd({ k: 'open', id })}
         onToggle={() => { setBag(!bag); setBook(false); setSel(null); }} onLook={openLook}
         recipesOpen={book} onRecipes={() => { setBook(!book); setBag(false); setMenu(false); }}
+        showBag={gate('bag')} showBook={gate('book')} bump={bump} fresh={(g) => fresh.has(g)} onUsed={(g) => used(g)}
         cq={stats.cq ?? []} onCancel={(i) => game.sim.cmd({ k: 'cqcancel', i })} dj={stats.dj} onDigCancel={() => game.sim.cmd({ k: 'digcancel' })} />
       {qbook && !menu && (
-        <Quests quests={stats.q ?? {}} flags={stats.fl ?? {}} inv={inv} ents={renderer.entities} onClaim={(id) => game.sim.cmd({ k: 'qclaim', id })}
+        <Quests key={qStart ?? ''} start={qStart} tracked={tr?.quest.id ?? null} onTrack={pin} quests={stats.q ?? {}} flags={stats.fl ?? {}} inv={inv} ents={renderer.entities} onClaim={(id) => game.sim.cmd({ k: 'qclaim', id })}
           onLook={(l) => { setQbook(false); openLook(l); }} onClose={() => setQbook(false)} />
       )}
       {book && <Recipes inv={inv} look={look} onLook={setLook} onPlan={(id) => openPanel('planner', true, id)} onCraft={(recipe, n) => game.sim.cmd({ k: 'cqueue', recipe, n })} onClose={() => setBook(false)} onFlag={flag} />}
+      {showTracker && (
+        <Tracker q={qs} flags={stats.fl ?? {}} inv={inv} built={built} pinned={pinned} onPin={pin} onClaim={(id) => game.sim.cmd({ k: 'qclaim', id })}
+          onOpen={(id) => { setQStart(id); setQbook(true); setMenu(false); }} min={tmin} onMin={() => { setTmin(!tmin); ls.set('track:min', tmin ? null : '1'); }} noTarget={!!nt?.at && view.level === 0 && !target} />
+      )}
+      {floats.map((f) => <div key={f.id} class="floater" style={{ left: `${f.x}px`, top: `${f.y}px` }}>{f.text}</div>)}
       <div class="feed">
         {dig && <div class="dig">⛏ {dig}</div>}
         {feed.map((f) => <div key={f.id} class={f.err ? 'err' : ''}>{f.text}</div>)}

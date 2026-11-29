@@ -76,9 +76,11 @@ interface Props {
   /** Area dig job (sim/dig) + cancel. */
   dj?: DigJob;
   onDigCancel: () => void;
+  /** Bag / recipe buttons revealed by quests; `bump` changes on each pickup (bag button bounces); fresh = just revealed. */
+  showBag?: boolean; showBook?: boolean; bump?: number; fresh?: (g: 'bag' | 'book') => boolean; onUsed?: (g: 'bag' | 'book') => void;
 }
 
-export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpen, onToggle, onLook, recipesOpen, onRecipes, cq, onCancel, dj, onDigCancel }: Props) {
+export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpen, onToggle, onLook, recipesOpen, onRecipes, cq, onCancel, dj, onDigCancel, showBag = true, showBook = true, bump = 0, fresh, onUsed }: Props) {
   const tap = (r: SlotRef, sl: Slot | null) => {
     if (!sel) { if (sl) onSel(r); return; }
     if (sel.box === r.box && sel.i === r.i) return onSel(null);
@@ -122,8 +124,8 @@ export function Inventory({ inv, tools, open, sel, onSel, onMove, onTrash, onOpe
       )}
       <div class="hotbar">
         {tools.map((sl, i) => <SlotView key={i} sl={sl} sel={is({ box: 'tools', i })} onClick={() => tap({ box: 'tools', i }, sl)} onLook={onLook} />)}
-        <button class={`slot bagbtn ${open ? 'on' : ''}`} onClick={onToggle} title="Inventory (I)">🎒</button>
-        <button class={`slot bagbtn ${recipesOpen ? 'on' : ''}`} onClick={onRecipes} title="Recipes & crafting (C)">📖</button>
+        {(showBag || open) && <button key={`b${bump}`} class={`slot bagbtn ${open ? 'on' : ''}${bump ? ' bump' : ''}${fresh?.('bag') ? ' new' : ''}`} onClick={() => { onUsed?.('bag'); onToggle(); }} title="Inventory (I)">🎒</button>}
+        {(showBook || recipesOpen) && <button class={`slot bagbtn ${recipesOpen ? 'on' : ''}${fresh?.('book') ? ' new' : ''}`} onClick={() => { onUsed?.('book'); onRecipes(); }} title="Recipes & crafting (C)">📖</button>}
       </div>
     </>
   );

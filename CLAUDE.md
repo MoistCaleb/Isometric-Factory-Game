@@ -69,7 +69,7 @@
 | src/render/structures.ts | structures + base parts as one vertex-coloured mesh around the camera (+ glow geometry, spins, puffs for working machines); ghost preview |
 | src/data/models.ts | P5g art: voxel model kits + `art()` models/puffs by structure id |
 | src/render/chunks.ts | 32×32 chunk mesh for one layer slice + instanced trees; renderer builds only chunks overlapping the viewport ground quad (`rectInQuad`), frees off-screen ones after ~1.5 s |
-| src/ui/ | Preact App (top bar incl. view buttons, menu, modebar left, Z-bar right, feed), Inventory (hotbar + bag), Recipes (browser + hand crafting), Machine (panel, live via `sim.watch`), Quests (book, L), Veins (journal), style.css, format |
+| src/ui/ | Preact App (top bar incl. view buttons, menu, modebar left, Z-bar right, feed; buttons gated by quests `GATES`/`ACTS`, pickup floaters), Tracker (quest card, hints, `findTarget` → `renderer.beacon`), Inventory (hotbar + bag), Recipes (browser + hand crafting), Machine (panel, live via `sim.watch`), Quests (book, L), Veins (journal), style.css, format |
 | tests/ | vitest: content, sim, save, world |
 | tools/mapdump.ts | `npm run map -- <seed> <out.png>`: planet PNG with spawn marker |
 | .github/workflows/deploy.yml | test+build every push; Pages deploy on `main` |

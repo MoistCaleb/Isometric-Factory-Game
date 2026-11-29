@@ -22,10 +22,14 @@ export const SIM_FLAGS = ['mine', 'area', 'chop', 'sample', 'craft', 'chain', 'm
   'roof', 'acid_rain', 'scrub', 'treat', 'hotspot', 'geothermal_generator', 'bp_copy', 'bp_paste', 'bp_sketch',
   'sapling', 'tree_farm', 'forage', 'plant_crop', 'cross', 'compost', 'harvest', 'harvester', 'crop_manager'] as const;
 
-export type QuestTask =
+/** World things the quest tracker can point at (nearest one near the camera gets a beacon). */
+export type Target = 'tree' | 'plant' | 'sample' | 'clay' | 'gravel';
+/** `hint`: the tracker's one-line next step (else derived from the task); `at`: what to point at. */
+export type QuestTask = (
   | { k: 'have'; ids: string[]; n: number; label?: string }
   | { k: 'build'; id: string; n: number }
-  | { k: 'flag'; id: string; label: string };
+  | { k: 'flag'; id: string; label: string }
+) & { hint?: string; at?: Target };
 /** Topic chapters (GT-style side books) next to the tier chapters: a topic quest still has a tier (layout, rewards). */
 export const TOPICS = [['power', '⚡ Power'], ['mining', '⛏ Mining'], ['chem', '⚗ Chemistry'], ['logistics', '🔧 Logistics'], ['farm', '🌱 Farming'], ['space', '🚀 Space Race']] as const;
 export type TopicId = (typeof TOPICS)[number][0];
@@ -47,6 +51,8 @@ const have = (id: string, n = 1): QuestTask => ({ k: 'have', ids: [id], n });
 const any = (ids: string[], n: number, label: string): QuestTask => ({ k: 'have', ids, n, label });
 const build = (id: string, n = 1): QuestTask => ({ k: 'build', id, n });
 const flag = (id: string, label: string): QuestTask => ({ k: 'flag', id, label });
+/** Task with a tracker hint (and a world target to point at). */
+const tip = (t: QuestTask, hint: string, at?: Target): QuestTask => ({ ...t, hint, ...(at ? { at } : {}) });
 const P1: QuestDef['reward'] = { crates: [['P', 1]] }, P2: QuestDef['reward'] = { crates: [['P', 2]] };
 const S1: QuestDef['reward'] = { crates: [['S', 1]] }, S2: QuestDef['reward'] = { crates: [['S', 2]] };
 const L1: QuestDef['reward'] = { crates: [['LV', 1]] }, L2: QuestDef['reward'] = { crates: [['LV', 2]] };
@@ -60,21 +66,32 @@ export const QUESTS: QuestDef[] = [
       'You are the **overseer**: no body, no enemies — just a planet and your hands. Start with sticks and stones; finish among the stars.',
       '**Pan** by dragging (or **WASD** / arrow keys). **Zoom** with the mouse wheel, a pinch, or **+ / −**.',
       'This book is your guide. Each quest explains what it needs the first time you need it. Finished quests glow — tap them and **Claim** the reward.',
+      'The **tracker** card at the top left shows your current quest and the next step; a pulsing marker points at what to tap. **‹ ›** switches quests, tapping the title opens the book, and finished quests can be claimed right there. New buttons appear as quests need them.',
     ],
-    tasks: [flag('pan', 'Pan the camera'), flag('zoom', 'Zoom in or out')] },
+    tasks: [tip(flag('pan', 'Pan the camera'), 'Drag the ground (or WASD / arrow keys) to pan'), tip(flag('zoom', 'Zoom in or out'), 'Mouse wheel, pinch, or + / − to zoom')] },
   { id: 'crates', chapter: 'P', title: 'Loot Crates', req: ['welcome'], reward: { items: [['log:wood', 8]] },
     text: [
       'Quest rewards come as **loot crates**. Open your bag (🎒, **I** or **Tab**), tap a crate, then **🎁 Open**. Each holds three random useful stacks for its tier — and rarely a lucky item from the next tier.',
       'Crates need a few free slots to open.',
     ],
-    tasks: [flag('open', 'Open a loot crate')] },
+    tasks: [tip(flag('open', 'Open a loot crate'), '🎒 by the hotbar → tap the crate → 🎁 Open')] },
+  // ---- Hands and tools ----
+  { id: 'gather', chapter: 'P', title: 'Sticks and Stones', req: ['welcome'], reward: P1,
+    text: [
+      'Switch to **Mining** (⛏ on the left, or **X**) and tap the ground. Each tap is one hit; tougher blocks take several (the crack shows progress). **Hold** to keep hitting. The outline shows the block you will hit — red means it can\'t be dug yet (hover or tap to see why).',
+      'For bigger holes pick **⬚ area** in the mining bar, set the depth, then tap two corners: the rectangle (up to 8×8) is dug layer by layer while you do other things. **🌿 gather** works the same on the surface without digging: it fells trees (with an axe; bare hands snap twigs), taps rubber trees and picks plants and ore samples. Tap the job by the hotbar to cancel.',
+      'By hand you dig soil slowly. **Grass** drops dirt and sometimes **plant fiber** or **straw**. **Gravel** is the best place to find **flint shards**; dirt, silt and sand give them rarely.',
+      'Tapping a tree with bare hands snaps off **sticks** (and fiber) — felling it needs an axe.',
+    ],
+    tasks: [tip(flag('mine', 'Dig a block'), 'In ⛏ Mining, tap or hold the ground'), tip(flag('area', 'Dig or gather an area'), '🌿 gather in the mining bar, then tap two corners round some trees', 'tree'),
+      tip(have('shard:flint', 3), 'Dig gravel (grey, near water) — dirt and sand give flint rarely', 'gravel'), tip(have('stick:wood', 4), 'Tap a tree with bare hands to snap sticks', 'tree'), tip(have('fiber', 4), 'Tap trees and dig grass for plant fiber', 'tree')] },
   { id: 'camera', chapter: 'P', title: 'Turn the World', req: ['welcome'], reward: P1,
     text: [
       '**Rotate** the view in 90° steps with **Q / E** or the ⟲ ⟳ buttons.',
       'The slider on the right is the **level bar**. Down (▼, **[** or **PgDn**) slices into the ground layer by layer — layer 0 is the surface, bedrock is layer 25. Up (▲, **]** or **PgUp**) shows your building storeys. ⌂ returns to the surface.',
       'On desktop, hovering a tile names what is there.',
     ],
-    tasks: [flag('rotate', 'Rotate the view'), flag('level_down', 'Look below ground'), flag('level_up', 'Look at an upper storey')] },
+    tasks: [tip(flag('rotate', 'Rotate the view'), 'Q / E or ⟲ ⟳ in the top bar'), tip(flag('level_down', 'Look below ground'), '▼ on the level bar (right)'), tip(flag('level_up', 'Look at an upper storey'), '▲ on the level bar (right)')] },
   { id: 'maps', chapter: 'P', title: 'The Big Picture', req: ['camera'], reward: P1,
     text: [
       '**Map** (**M**) shows the whole planet flat; **Globe** (**G**) shows it as a sphere. Tap anywhere to fly there.',
@@ -87,23 +104,14 @@ export const QUESTS: QuestDef[] = [
       '**Pause** with **Space** or ❚❚. There is no fast-forward and nothing runs while the game is closed.',
       'The game **autosaves** every 5 minutes and when you leave, keeping rolling backups. The ☰ menu saves manually and exports/imports save files.',
     ],
-    tasks: [flag('pause', 'Pause the game')] },
+    tasks: [tip(flag('pause', 'Pause the game'), 'Space or ❚❚ (top left)')] },
 
-  // ---- Hands and tools ----
-  { id: 'gather', chapter: 'P', title: 'Sticks and Stones', req: ['welcome'], reward: P1,
-    text: [
-      'Switch to **Mining** (⛏ on the left, or **X**) and tap the ground. Each tap is one hit; tougher blocks take several (the crack shows progress). **Hold** to keep hitting. The outline shows the block you will hit — red means it can\'t be dug yet (hover or tap to see why).',
-      'For bigger holes pick **⬚ area** in the mining bar, set the depth, then tap two corners: the rectangle (up to 8×8) is dug layer by layer while you do other things. **🌿 gather** works the same on the surface without digging: it fells trees (with an axe; bare hands snap twigs), taps rubber trees and picks plants and ore samples. Tap the job by the hotbar to cancel.',
-      'By hand you dig soil slowly. **Grass** drops dirt and sometimes **plant fiber** or **straw**. **Gravel** is the best place to find **flint shards**; dirt, silt and sand give them rarely.',
-      'Tapping a tree with bare hands snaps off **sticks** (and fiber) — felling it needs an axe.',
-    ],
-    tasks: [flag('mine', 'Dig a block'), flag('area', 'Dig or gather an area'), have('shard:flint', 3), have('stick:wood', 4), have('fiber', 4)] },
   { id: 'inventory', chapter: 'P', title: 'Pockets', req: ['gather'], reward: P1,
     text: [
       'Your inventory is **global**: 27 bag slots plus 9 **tool slots** (the bar at the bottom). Stacks hold 64.',
       'Open the bag with 🎒, **I** or **Tab**. Tap an item to pick it up, tap another slot to move, swap or merge. Tool slots hold tools only. 🗑 destroys the picked stack.',
     ],
-    tasks: [flag('bag', 'Open the bag'), flag('move', 'Move an item')] },
+    tasks: [tip(flag('bag', 'Open the bag'), '🎒 by the hotbar, I or Tab'), tip(flag('move', 'Move an item'), 'In the bag: tap an item, then tap another slot')] },
   { id: 'recipes', chapter: 'P', title: 'The Recipe Book', req: ['gather'], reward: P1,
     text: [
       'Open it with 📖 or **C**. Search by name, or filter: **#form** (#plate), **$material** ($copper), **@machine** (@pit_kiln), **t:tier**, **-word** to exclude.',
@@ -111,26 +119,26 @@ export const QUESTS: QuestDef[] = [
       '★ bookmarks an item; recent lookups are kept as history. Hand recipes have **Craft** buttons — tools listed on a recipe are worn, not used up.',
       'Crafts go into the **queue** above the hotbar and take a moment each; tap a queued craft to cancel it. Missing ingredients you can make by hand are queued first (**chain**).',
     ],
-    tasks: [flag('search', 'Search for something'), flag('uses', 'Look up what an item is used in'), flag('craft', 'Craft anything by hand'), flag('chain', 'Chain-craft: queue something whose ingredients get crafted first')] },
+    tasks: [tip(flag('search', 'Search for something'), '📖 by the hotbar (C), type in the search box'), tip(flag('uses', 'Look up what an item is used in'), 'Double-tap an item in the book'), tip(flag('craft', 'Craft anything by hand'), 'Look up a hand recipe (e.g. Flint Knife Head) → Craft'), tip(flag('chain', 'Chain-craft: queue something whose ingredients get crafted first'), 'Craft a flint tool directly — its head gets made first')] },
   { id: 'flint_tools', chapter: 'P', title: 'Knapping', req: ['recipes', 'inventory'], reward: P2,
     text: [
       'Knap 3 flint shards into a pickaxe or axe head (1 for a knife), then bind it to a stick with fiber.',
       'Tools land in the tool slots and **wear** with use (the bar under the slot); at zero they break. The best tool of the right kind is used automatically, and better tools work faster.',
       '**Shovels** speed up soil, **pickaxes** break stone, **axes** fell trees, **knives** cut clay shapes.',
     ],
-    tasks: [any(['tool:pickaxe:flint', 'tool:axe:flint', 'tool:shovel:flint', 'tool:knife:flint'], 3, 'Any 3 flint tools')] },
+    tasks: [tip(any(['tool:pickaxe:flint', 'tool:axe:flint', 'tool:shovel:flint', 'tool:knife:flint'], 3, 'Any 3 flint tools'), 'Craft flint tools in 📖 — an axe and a pickaxe first')] },
   { id: 'stone', chapter: 'P', title: 'Into the Rock', req: ['flint_tools'], reward: P1,
     text: [
       'With a pickaxe, stone breaks into **cobblestone**. You can only dig a block that is open from **above or beside** — dig down, then outward.',
       'Use the level bar to look into your pit. Rock gets harder with depth: a pick mines **hardness up to its level + 1** (flint is level 0). Water-covered ground cannot be dug.',
     ],
-    tasks: [have('cobble:stone', 12)] },
+    tasks: [tip(have('cobble:stone', 12), 'With a pickaxe, dig down through the soil into stone')] },
   { id: 'timber', chapter: 'P', title: 'Timber', req: ['flint_tools'], reward: P1,
     text: [
       'An axe fells a whole tree for **logs** and some sticks. Turn logs into **planks** by hand (a saw doubles the yield later).',
       'Wood is also your first fuel.',
     ],
-    tasks: [flag('chop', 'Fell a tree'), have('log:wood', 8), have('plank:wood', 8)] },
+    tasks: [tip(flag('chop', 'Fell a tree'), 'With an axe, tap a tree (or 🌿 gather an area)', 'tree'), tip(have('log:wood', 8), 'Fell more trees', 'tree'), tip(have('plank:wood', 8), 'Craft planks from logs in 📖')] },
   { id: 'hammer', chapter: 'P', title: 'Stone Hammer', req: ['stone'], reward: P1,
     text: [
       'Cobblestone + stick + fiber makes a **stone hammer**. It crushes ore by hand (ore → crushed ore), flattens ingots into plates, and is needed to build querns and anvils.',
@@ -141,13 +149,13 @@ export const QUESTS: QuestDef[] = [
       '**Clay** sits beside rivers, lakes and coasts. Each clay block gives 2 balls. A shovel makes it quick.',
       'Every primitive machine starts as shaped clay.',
     ],
-    tasks: [have('ball:clay', 16)] },
+    tasks: [tip(have('ball:clay', 16), 'Dig clay (pale grey, by water)', 'clay')] },
   { id: 'samples', chapter: 'P', title: 'Shiny Rocks', req: ['gather'], reward: P1,
     text: [
       'Coloured pebbles on the ground are **ore samples**. Tap one in Mining to pick it up — it means a **vein** lies nearby underground. Bare rock showing ore colour is an **outcrop**.',
       'The **vein overlay** (◎ **O**) draws what you know on the world: a circle for a hint, an outline once you have mined into it. The **vein journal** (◎ Veins, **J**) lists them and flies you there.',
     ],
-    tasks: [flag('sample', 'Pick up an ore sample'), flag('overlay', 'Toggle the vein overlay'), flag('journal', 'Open the vein journal')] },
+    tasks: [tip(flag('sample', 'Pick up an ore sample'), 'In ⛏ Mining, tap a coloured pebble', 'sample'), tip(flag('overlay', 'Toggle the vein overlay'), 'O, or 🎛 Overlays → Veins'), tip(flag('journal', 'Open the vein journal'), '◎ Veins in the top bar, or J')] },
 
   // ---- Building ----
   { id: 'pit_kiln', chapter: 'P', title: 'Placing Things', req: ['clay', 'timber'], reward: P1,
@@ -155,7 +163,7 @@ export const QUESTS: QuestDef[] = [
       'Machines are crafted as items first, then placed. Craft a **Pit Kiln**, switch to **Machine Build** (🏭, **B**), pick it on the bar and tap a tile. **F** rotates. The white ghost shows where it goes.',
       'Ground must be dry and clear — fell trees first. On water, lay a **foundation** (Base Build) before building.',
     ],
-    tasks: [build('pit_kiln')] },
+    tasks: [tip(build('pit_kiln'), 'Craft a Pit Kiln in 📖, then 🏭 Build → pick it → tap a clear tile')] },
   { id: 'fire', chapter: 'P', title: 'Fire!', req: ['pit_kiln'], reward: P2,
     text: [
       'In **View** mode (👁, **V**) tap a machine to open its panel. **Pick a recipe**, **Load** inputs from your inventory, and add **fuel**.',
@@ -163,7 +171,7 @@ export const QUESTS: QuestDef[] = [
       'The light above a machine: **green** working, **yellow** waiting (input, fuel, heat), **red** a problem, **blue** needs your hand. **Collect** the output when done.',
       'Shape clay into unfired bricks and fire them.',
     ],
-    tasks: [flag('machine', 'Open a machine'), flag('mfuel', 'Add fuel'), flag('mtake', 'Collect output'), have('brick:brick', 12)] },
+    tasks: [tip(flag('machine', 'Open a machine'), 'Switch to 👁 View and tap your kiln'), tip(flag('mfuel', 'Add fuel'), 'In the panel: pick a recipe, Load, then add sticks or logs as fuel'), tip(flag('mtake', 'Collect output'), 'When it finishes, tap Collect'), tip(have('brick:brick', 12), 'Shape clay into unfired bricks (📖) and fire them')] },
   { id: 'base_build', chapter: 'P', title: 'A Roof Overhead', req: ['pit_kiln'], reward: P1,
     text: [
       '**Base Build** (🧱, **N**) is free and cosmetic: floors and foundations, walls, windows and doors, roofs and lights. Walls snap to the tile edge nearest your tap.',
@@ -789,7 +797,7 @@ export const QUESTS: QuestDef[] = [
       'Small **wild plants** grow on open land: **wheat** and **flax** on the plains, **reeds** in swamps and by the sea, **berry bushes** in forests and the tundra. Hover to see one; tap it in **Mining** mode for seeds and a first harvest.',
       'Wheat → straw, flax → fibre (crafting).',
     ],
-    tasks: [flag('forage', 'Pick a wild plant')] },
+    tasks: [tip(flag('forage', 'Pick a wild plant'), 'In ⛏ Mining, tap a wild plant', 'plant')] },
   { id: 'f_planter', chapter: 'farm', tier: 'P', title: 'Planters', req: ['f_seeds'], reward: P1,
     text: [
       'Crops grow in a **planter** (planks + dirt). Place one, then — still in Machine Build — put **crop sticks** on it, then a **seed** on the sticks.',

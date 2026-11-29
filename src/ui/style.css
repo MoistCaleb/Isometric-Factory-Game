@@ -12,7 +12,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .dim { color: var(--dim); }
 button { background: #2a3038; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; min-height: 32px; }
 button:hover { border-color: var(--acc); }
-.top, .zbar, .modebar, .hotbar { opacity: .45; transition: opacity .15s; }
+.top, .zbar, .modebar, .hotbar { opacity: .88; transition: opacity .15s; }
 .top:hover, .top:focus-within, .top:active, .zbar:hover, .zbar:focus-within, .zbar:active,
 .modebar:hover, .modebar:focus-within, .modebar:active, .hotbar:hover, .hotbar:focus-within, .hotbar:active { opacity: 1; }
 button:disabled { opacity: .35; cursor: default; border-color: var(--line); }
@@ -33,7 +33,7 @@ button.primary { background: var(--acc); border-color: var(--acc); color: #1b1f2
 .zlabel { position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
 button.on { border-color: var(--acc); color: var(--acc); }
-.hover { position: absolute; left: calc(var(--sl) + 56px); top: calc(var(--tb) + 4px); max-width: calc(100% - var(--sl) - var(--sr) - 120px); white-space: pre-line;
+.hover { position: absolute; right: calc(var(--sr) + 64px); top: calc(var(--tb) + 4px); max-width: calc(100% - var(--sl) - var(--sr) - 120px); white-space: pre-line;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 12px; pointer-events: none; }
 .top span { white-space: nowrap; }
 /* Landscape/desktop only: portrait touch screens get a rotate prompt instead of a layout. */
@@ -216,3 +216,26 @@ button.on { border-color: var(--acc); color: var(--acc); }
 .digjob { font-size: 18px; }
 .cqp { position: absolute; left: 2px; bottom: 2px; height: 3px; background: var(--acc); border-radius: 2px; pointer-events: none; transition: width .25s linear; }
 @media (max-height: 500px), (max-width: 760px) { .cqbar { max-width: max(36px, calc(50% - var(--sl) - 290px)); } .cq .slot { width: 30px; height: 30px; } }
+/* Onboarding (DESIGN §8): quest tracker, beacon pickups, revealed buttons. */
+.tracker { position: absolute; left: calc(var(--sl) + 70px); top: calc(var(--tb) + 6px); width: min(300px, calc(50% - 90px)); background: var(--panel);
+  border: 1px solid var(--line); border-left: 3px solid var(--acc); border-radius: 8px; padding: 6px 8px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.tracker.done { border-color: #e0b040; box-shadow: 0 0 12px #e0b04080; animation: glow 1.2s ease-in-out infinite alternate; }
+.tracker .thead { flex-wrap: nowrap; gap: 4px; }
+.tracker .thead button { min-height: 26px; padding: 2px 7px; }
+.tracker .tt { flex: 1; text-align: left; font-weight: 600; background: none; border-color: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tracker .ttask.cur { color: var(--fg); font-weight: 600; }
+.tracker .ttask.ok, .tracker .ok { color: #7c7; }
+.tracker .thint { color: #ffd76a; background: #ffd04014; border-radius: 4px; padding: 3px 6px; margin-top: 2px; }
+.tracker .grow { flex: 1; }
+@keyframes glow { from { box-shadow: 0 0 4px #e0b04060; } to { box-shadow: 0 0 16px #e0b040c0; } }
+.floater { position: absolute; transform: translate(-50%, -100%); pointer-events: none; font-weight: 700; font-size: 13px; color: #fff3c0;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000; white-space: nowrap; animation: floatup 1.2s ease-out forwards; }
+@keyframes floatup { 0% { opacity: 0; margin-top: 6px; } 15% { opacity: 1; margin-top: 0; } 100% { opacity: 0; margin-top: -46px; } }
+.bagbtn.bump { animation: bump .35s ease-out; }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
+button.new { border-color: #ffd040; animation: newpulse 1s ease-in-out infinite alternate; }
+@keyframes newpulse { from { box-shadow: 0 0 0 0 #ffd04000; } to { box-shadow: 0 0 0 3px #ffd040a0; } }
+.modebar button { width: 52px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.1; }
+.modebar .ml { font-size: 9.5px; color: var(--dim); letter-spacing: .02em; }
+.modebar button.on .ml { color: var(--acc); }
+@media (max-height: 420px) { .modebar button { height: 36px; } .modebar .ml { font-size: 8.5px; } .tracker { width: min(260px, calc(50% - 80px)); } }

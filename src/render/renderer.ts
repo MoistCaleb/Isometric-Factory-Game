@@ -66,7 +66,7 @@ export class Renderer {
   view: View = { mode: 'iso', x: 0, y: 0, zoom: 24, rot: 0, level: 0, xray: false, mapZoom: 400, globeDist: 2.6, veins: true };
   onView?: (v: View) => void;
   onHover?: (text: string | null) => void;
-  act: Act = 'view';
+  act: Act = 'mine';
   /** Click on a tile in iso view with a non-view action. level = view level (−depth or storey); fx/fy = point inside the tile. */
   /** Called when the user pans (drag or keys). */
   onPan?: () => void;
@@ -82,6 +82,9 @@ export class Renderer {
   /** Progress of the block being dug by hand: tile + fraction. */
   digProg: { x: number; y: number; f: number } | null = null;
   private dj: DigJob | null = null;
+  /** Quest tracker target (set by the UI): a pulsing column over this tile. */
+  beacon: { x: number; y: number } | null = null;
+  private beaconMark = new THREE.Group();
   private mineMark = new THREE.Group();
   private mineFill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false, depthTest: false }));
   private mineBase = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28, depthWrite: false, depthTest: false }));
@@ -181,7 +184,7 @@ export class Renderer {
     this.iso.add(this.terrain, this.hemi, this.sun, this.sun.target);
     (this.grid.material as THREE.Material).transparent = true;
     (this.grid.material as THREE.Material).opacity = 0.25;
-    this.iso.add(this.grid, this.structs, this.structsGlass, this.ghostMesh, this.multiGhost, this.sel, this.glowMesh, this.spinMesh, this.puffMesh, this.mineMark, this.jobMark);
+    this.iso.add(this.grid, this.structs, this.structsGlass, this.ghostMesh, this.multiGhost, this.sel, this.glowMesh, this.spinMesh, this.puffMesh, this.mineMark, this.jobMark, this.beaconMark);
     for (const m of [this.glowMesh, this.spinMesh, this.puffMesh]) m.frustumCulled = false;
     this.spinMesh.count = this.puffMesh.count = 0;
     {
@@ -195,6 +198,13 @@ export class Renderer {
       line.renderOrder = this.mineBase.renderOrder = this.mineFill.renderOrder = this.jobMark.renderOrder = 11;
       this.mineFill.renderOrder = 12;
       this.mineMark.add(line, this.mineBase, this.mineFill); this.mineMark.visible = this.jobMark.visible = false;
+      // Tracker beacon: tile outline + a thin column of light.
+      const gold = () => new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false });
+      const ring = new THREE.LineSegments(sq, new THREE.LineBasicMaterial({ color: 0xffd040, transparent: true, depthTest: false }));
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.2, 5, 0.2).translate(0.5, 3, 0.5), gold());
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5), gold());
+      ring.renderOrder = col.renderOrder = pad.renderOrder = 11;
+      this.beaconMark.add(ring, col, pad); this.beaconMark.visible = false;
     }
     this.structs.frustumCulled = this.structsGlass.frustumCulled = this.ghostMesh.frustumCulled = this.multiGhost.frustumCulled = false;
 
@@ -478,9 +488,16 @@ export class Renderer {
       this.jobMark.scale.set(j.w, d, j.h);
       (this.jobMark.material as THREE.LineBasicMaterial).opacity = 0.6 + 0.4 * Math.sin(now / 200);
     }
+    const bc = this.beacon;
+    this.beaconMark.visible = !!bc && v.level === 0;
+    if (bc && this.beaconMark.visible) {
+      this.beaconMark.position.set(Math.floor(near(bc.x)), topOf(gen, bc.x, bc.y, 0, false, this.diffs).h + 0.03, bc.y);
+      const pulse = 0.5 + 0.5 * Math.sin(now / 220);
+      for (const m of this.beaconMark.children as (THREE.Mesh | THREE.LineSegments)[]) (m.material as THREE.Material).opacity = m instanceof THREE.LineSegments ? 0.5 + 0.5 * pulse : 0.3 + 0.5 * pulse;
+    }
     const on = this.act === 'mine' && this.holdDig && !!c && v.level <= 0 && !!this.mineLook && !this.ghost;
     this.mineMark.visible = on;
-    if (!on) { this.look = null; return; }
+    if (!on) { this.look = null; this.lookSig = ''; return; }
     const sig = `${c!.x},${c!.y},${v.level},${this.structVer},${this.diffVer}`;
     if (sig !== this.lookSig) {
       this.lookSig = sig;
@@ -625,6 +642,17 @@ export class Renderer {
     this.ray.setFromCamera(new THREE.Vector2(nx, ny), this.isoCam);
     const out = new THREE.Vector3();
     return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -ly), out);
+  }
+
+  /** Screen position (CSS px) of a tile's top centre in iso view, or null off-screen / other modes. */
+  screenAt(x: number, y: number): [number, number] | null {
+    if (this.view.mode !== 'iso' || !this.gen) return null;
+    const v = this.view, wx = v.x + mod(x - v.x + this.p.w / 2, this.p.w) - this.p.w / 2;
+    const h = this.view.level === 0 ? topOf(this.gen, x, y, 0, false, this.diffs).h : Math.min(this.view.level, 0);
+    const p = new THREE.Vector3(Math.floor(wx) + 0.5, h + 0.5, y + 0.5).project(this.isoCam);
+    if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return null;
+    const r = this.canvas.getBoundingClientRect();
+    return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
   }
 
   private ndc(px: number, py: number) {

@@ -43,15 +43,17 @@ export const claimable = (q: Record<string, number> | undefined) => Object.value
 interface Props {
   quests: Record<string, number>; flags: Record<string, number>; inv: Inv; ents: Record<string, Ent>;
   onClaim: (id: string) => void; onLook: (l: Look) => void; onClose: () => void;
+  /** Quest to open on (tracker tap); the tracked quest + pin it. */
+  start?: string | null; tracked?: string | null; onTrack?: (id: string) => void;
 }
 
-export function Quests({ quests, flags, inv, ents, onClaim, onLook, onClose }: Props) {
-  const [ch, setCh] = useState<ChapterId>('P');
+export function Quests({ quests, flags, inv, ents, onClaim, onLook, onClose, start, tracked, onTrack }: Props) {
+  const [ch, setCh] = useState<ChapterId>(() => (start && QUEST.get(start)?.chapter) || 'P');
   const topic = !TIER_CH.includes(ch as never);
   const list = useMemo(() => QUESTS.filter((q) => q.chapter === ch), [ch]);
   const { pos, bands, w, h } = useMemo(() => layout(list, topic), [list]);
   const built = useMemo(() => builtCounts(ents), [ents]);
-  const [selId, setSel] = useState<string>(() => list.find((q) => quests[q.id] === QDONE)?.id ?? list.find((q) => !quests[q.id] && unlocked(q, quests))?.id ?? list[0]?.id);
+  const [selId, setSel] = useState<string>(() => (start && QUEST.has(start) ? start : undefined) ?? list.find((q) => quests[q.id] === QDONE)?.id ?? list.find((q) => !quests[q.id] && unlocked(q, quests))?.id ?? list[0]?.id);
   useEffect(() => { if (QUEST.get(selId)?.chapter !== ch) setSel(list.find((q) => quests[q.id] === QDONE || (!quests[q.id] && unlocked(q, quests)))?.id ?? list[0]?.id); }, [ch]);
   const sel = QUEST.get(selId);
   const reg = registry();
@@ -104,6 +106,7 @@ export function Quests({ quests, flags, inv, ents, onClaim, onLook, onClose }: P
           <div class="row"><b class="grow">{sel.title}</b>
             {state(sel) === 'done' && <button class="primary" onClick={() => onClaim(sel.id)}>Claim reward</button>}
             {state(sel) === 'claimed' && <span class="dim">Claimed</span>}
+            {state(sel) === 'open' && onTrack && (tracked === sel.id ? <span class="dim">📌 Tracked</span> : <button onClick={() => onTrack(sel.id)} title="Show this quest in the tracker">📌 Track</button>)}
           </div>
           {sel.text.map((p, i) => <p key={i} class="qtext">{rich(p)}</p>)}
           {state(sel) === 'locked' && <div class="dim">Needs: {sel.req.filter((r) => (typeof r === 'string' ? !quests[r] : !r.some((x) => quests[x])))
